@@ -30,6 +30,12 @@ namespace MergulhoVirtual.UI
         {
             verticalScrollerVisibility = ScrollerVisibility.Hidden;
             horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            // 1 ms, not the stock 16: a fling is advanced from a scheduled callback whose
+            // gate has no phase accumulator (it restarts its clock on each FIRE), so at
+            // 90 Hz — what ScreenManager pins non-AR routes to — the 11.1 ms frame is
+            // "too early" and the fling updates every SECOND frame, i.e. 45 Hz. 1 ms is
+            // every panel tick at any rate, and free idle (the animation self-pauses).
+            elasticAnimationIntervalMs = 1;
         }
     }
 }

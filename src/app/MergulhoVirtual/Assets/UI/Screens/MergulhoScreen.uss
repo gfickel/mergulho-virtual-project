@@ -53,10 +53,15 @@
 
 /* MvHeroHeader is 340dp because it is normally a cover photo. Here it carries
  * nothing but the controls, so it is trimmed to a strip — the value only has to
- * clear TopInset + the component's 32dp margin + its 48dp touch target (127dp at
- * the reference 47dp inset), and the element paints nothing either way. */
+ * clear TopInset + the component's 32dp margin + its 48dp touch target + the 48dp
+ * chip row under it (175dp at the reference 47dp inset), and the element paints
+ * nothing either way. It was 160 before the chip row existed; the component clips
+ * its overflow, so a strip that is too short would cut the chips off silently.
+ * 208 clears any inset up to 80dp. The extra height costs nothing visible: the
+ * dock below is empty flexible space and the card hangs from its BOTTOM. The call
+ * chip joined the SAME row, so it added no height. */
 .mv-mergulho__hero {
-    height: 160px;
+    height: 208px;
 }
 
 /* Tela 8's controls: dark translucent-looking fill, thin white hairline, white
@@ -80,6 +85,103 @@
 
 .mv-mergulho__hero .mv-hero-header__selector .md-state-layer {
     background-color: var(--md-sys-color-on-camera-surface);
+}
+
+/* ---- The chip row: "Chamar tubarões" + "Andar livre" ----
+ *
+ * NOT IN THE V2 FIGMA. Tela 8 has no such controls; both chips are engineering
+ * additions (MergulhoScreen.BuildViewModeRow) and everything below is a
+ * placeholder skin awaiting the designer's restyle. Each is an MdChip reskinned
+ * for the camera, the same way the hero's back circle and pill are reskinned above.
+ *
+ * The row is the second row of the hero's controls plane: right-aligned on the
+ * same 16dp gutter as the pill above it, reading [Chamar tubarões] [Andar livre].
+ * No margin between the rows — both are 48dp touch targets around smaller ink
+ * (42dp pill, 36dp chip), which already leaves 9dp between the two visible shapes.
+ *
+ * THE CALL CHIP ("Chamar tubarões", `__call`) is an ASSIST chip: an action, so it
+ * has ONE state and it is the view-mode chip's "off" skin below — dark fill, white
+ * label, light hairline. It never turns white and never grows a check mark, which
+ * is what tells it apart from the toggle beside it. It has no icon (see the screen
+ * class for why), so it only ever needs the no-icon padding pair. MdChip.uss styles
+ * an unselected assist chip exactly like an unselected filter chip, so sharing the
+ * selectors with the view-mode chip's base rule overrides everything there is.
+ * The two chips sit 8dp apart: `__call--spaced` is added in code only while BOTH
+ * are showing (USS has no `gap`, and either chip can be hidden on its own).
+ *
+ * THE VIEW-MODE CHIP ("Andar livre", `__mode`) is a FILTER chip with
+ * TWO STATES THAT MUST READ APART OVER A BRIGHT BEACH
+ *   off  dark fill (`camera-surface`), white label, light hairline — the hero
+ *        pill's skin, so it reads as one more control of the same family.
+ *   on   the inverse: white fill (`on-camera-surface`), near-black label and
+ *        check mark (`camera-surface-dim`), dark hairline (`camera-surface`).
+ *        The hairline is what keeps a white chip's edge when the backdrop is
+ *        white foam or an overcast sky.
+ * The check mark comes from MdChip itself (a selected filter chip shows one), so
+ * the state is carried by shape as well as by the colour swap.
+ *
+ * PADDING: MdChip.uss drops the border on a selected chip and pays the 1px back as
+ * padding. This skin KEEPS the 1px border in both states, so it authors its own
+ * pairs and they stay equal across states: 14 without an icon, 10 leading-icon
+ * inset with one (the chip's 12/8 plus 2, because the ends are a stadium here and
+ * a round end needs a little more room than an 8dp corner). The selectors carry
+ * more classes than any rule in MdChip.uss, so import order cannot matter. */
+
+.mv-mergulho__mode-row {
+    flex-direction: row;
+    justify-content: flex-end;
+    padding-left: 16px;
+    padding-right: 16px;
+}
+
+/* The 8dp between the two chips — see the block comment above. */
+.mv-mergulho__call--spaced {
+    margin-right: 8px;
+}
+
+/* 36dp pill inside the chip's own 48dp touch target. Stadium = half the height,
+ * written as a literal on the rule that sets the height (see Tokens/_shape.uss:
+ * corner-full is a circle token and would resolve to a lens here). */
+.mv-mergulho .mv-mergulho__call .md-chip__container,
+.mv-mergulho .mv-mergulho__mode .md-chip__container {
+    height: 36px;
+    border-radius: 18px;
+    border-width: 1px;
+    padding-left: 14px;
+    padding-right: 14px;
+    background-color: var(--md-sys-color-camera-surface);
+    border-color: var(--md-sys-color-camera-outline-dim);
+    color: var(--md-sys-color-on-camera-surface);
+}
+
+.mv-mergulho .mv-mergulho__mode.md-chip--selected .md-chip__container {
+    border-width: 1px;
+    padding-left: 14px;
+    padding-right: 14px;
+    background-color: var(--md-sys-color-on-camera-surface);
+    border-color: var(--md-sys-color-camera-surface);
+    color: var(--md-sys-color-camera-surface-dim);
+}
+
+/* After the selected rule and one class heavier, so the leading-icon inset wins
+ * in the only state that has an icon (selected -> the check mark). */
+.mv-mergulho .mv-mergulho__mode.md-chip--selected.md-chip--with-icon .md-chip__container {
+    padding-left: 10px;
+}
+
+/* The check only ever shows on the selected (white) chip. MdChip.uss would paint
+ * it `on-primary`, i.e. white on white. */
+.mv-mergulho .mv-mergulho__mode .md-chip__icon {
+    color: var(--md-sys-color-camera-surface-dim);
+}
+
+.mv-mergulho .mv-mergulho__call .md-state-layer,
+.mv-mergulho .mv-mergulho__mode .md-state-layer {
+    background-color: var(--md-sys-color-on-camera-surface);
+}
+
+.mv-mergulho .mv-mergulho__mode.md-chip--selected .md-state-layer {
+    background-color: var(--md-sys-color-camera-surface-dim);
 }
 
 /* ---- Dock: the flexible space the card hangs at the bottom of ---- */

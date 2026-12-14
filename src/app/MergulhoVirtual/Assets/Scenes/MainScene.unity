@@ -520,15 +520,69 @@ MonoBehaviour:
   beaches:
   - beachName: Praia do Sancho
     sharkPrefabs:
-    - {fileID: 4105619840064323925, guid: a1ee6694f6bcf49ba98207182a8afd06, type: 3}
-    - {fileID: 4916284721031662055, guid: d6a0597b260f38dbca8fffa45412dd8f, type: 3}
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
+    - {fileID: 5638115886152878644, guid: 20fd84b49cbc5dd46aa3fccf3bb18d33, type: 3}
   - beachName: "Ba\xEDa dos Porcos"
     sharkPrefabs:
-    - {fileID: 5638115886152878644, guid: 20fd84b49cbc5dd46aa3fccf3bb18d33, type: 3}
+    - {fileID: 4916284721031662055, guid: d6a0597b260f38dbca8fffa45412dd8f, type: 3}
+    - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
   - beachName: Praia da Cacimba do Padre
     sharkPrefabs:
     - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
     - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
+    - {fileID: 5638115886152878644, guid: 20fd84b49cbc5dd46aa3fccf3bb18d33, type: 3}
+  - beachName: Praia da Quixaba
+    sharkPrefabs:
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
+  - beachName: Praia do Bode
+    sharkPrefabs:
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
+  - beachName: Praia do Americano
+    sharkPrefabs:
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
+  - beachName: "Boldr\xF3 Beach"
+    sharkPrefabs:
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
+  - beachName: "Praia da Concei\xE7\xE3o"
+    sharkPrefabs:
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
+    - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
+  - beachName: Praia do Meio
+    sharkPrefabs:
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
+    - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
+  - beachName: Praia do Cachorro
+    sharkPrefabs:
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
+  - beachName: "Praia do Porto de Santo Ant\xF4nio Noronha"
+    sharkPrefabs:
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
+    - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
+  - beachName: Sharks Cove
+    sharkPrefabs:
+    - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
+  - beachName: Buraco da Raquel
+    sharkPrefabs:
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
+    - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
+    - {fileID: 4916284721031662055, guid: d6a0597b260f38dbca8fffa45412dd8f, type: 3}
+  - beachName: Enseada da Caieira
+    sharkPrefabs:
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
+    - {fileID: 4916284721031662055, guid: d6a0597b260f38dbca8fffa45412dd8f, type: 3}
+  - beachName: Atalaia Beach
+    sharkPrefabs:
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
+  - beachName: Sueste Beach
+    sharkPrefabs:
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
+    - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
+    - {fileID: 5638115886152878644, guid: 20fd84b49cbc5dd46aa3fccf3bb18d33, type: 3}
+  - beachName: "Praia do Le\xE3o"
+    sharkPrefabs:
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
+    - {fileID: 5638115886152878644, guid: 20fd84b49cbc5dd46aa3fccf3bb18d33, type: 3}
 --- !u!4 &149308365
 Transform:
   m_ObjectHideFlags: 0
@@ -2608,6 +2662,18 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 809137112}
   m_CullTransparentMesh: 1
+--- !u!114 &838864518
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 838864514}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0d39bc3626094548b5a836133ddde0d6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DevelopmentBuildOnly
 --- !u!1 &838864514
 GameObject:
   m_ObjectHideFlags: 0
@@ -2619,6 +2685,7 @@ GameObject:
   - component: {fileID: 838864515}
   - component: {fileID: 838864517}
   - component: {fileID: 838864516}
+  - component: {fileID: 838864518}
   m_Layer: 5
   m_Name: Panel
   m_TagString: Untagged
@@ -4789,7 +4856,7 @@ MonoBehaviour:
   label: {fileID: 1489174799}
   windowSeconds: 5
   currentSmoothingSeconds: 0.5
-  refreshInterval: 0.1
+  refreshInterval: 0.5
 --- !u!114 &1489174799
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5811,9 +5878,8 @@ GameObject:
   - component: {fileID: 1782686063}
   - component: {fileID: 1782686062}
   - component: {fileID: 1782686061}
-  - component: {fileID: 1782686060}
-  - component: {fileID: 1782686059}
-  - component: {fileID: 1782686058}
+  - component: {fileID: 1782686064}
+  - component: {fileID: 1782686065}
   m_Layer: 0
   m_Name: ARStabilization
   m_TagString: Untagged
@@ -5821,61 +5887,6 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!114 &1782686058
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1782686057}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 5dd5e9774db0c0a80925705852b13389, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::ArStabilizationController
-  stillness: {fileID: 1782686062}
-  gate: {fileID: 1782686061}
-  gnss: {fileID: 1782686060}
-  fusion: {fileID: 1782686059}
-  gateEnabled: 1
-  driftCorrectionEnabled: 0
-  correctOnlyWhileMoving: 1
---- !u!114 &1782686059
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1782686057}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 3b4103ca4212ef311bbef863d0011cd3, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::GpsArKalmanFusion
-  arCamera: {fileID: 1818792347}
-  xrOrigin: {fileID: 1431011116}
-  gnss: {fileID: 1782686060}
-  processNoisePerMeter: 0.05
-  minGpsAccuracy: 3
-  maxUsableAccuracy: 25
-  maxCorrectionSpeed: 0.25
-  compassAverageSeconds: 2
-  headingSegmentMeters: 8
-  headingBlend: 0.5
---- !u!114 &1782686060
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1782686057}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 4facf3160415bf566bc233cb55017c33, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::GnssProvider
-  minTimeMs: 500
-  minDistanceM: 0
 --- !u!114 &1782686061
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5892,14 +5903,6 @@ MonoBehaviour:
   xrOrigin: {fileID: 1431011116}
   arCamera: {fileID: 1818792347}
   minDelta: 0.0005
-  relocalizationJumpThreshold: 0
-  correctionBudgetPerMeter: 0
-  correctionBudgetCapM: 1.5
-  correctionBudgetHalfLifeS: 120
-  correctionFloorM: 0.05
-  correctionBudgetWindowS: 2
-  correctionBudgetMinSpeedMps: 0.25
-  correctionBleedSpeedMps: 0.25
 --- !u!114 &1782686062
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5932,6 +5935,32 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1782686064
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1782686057}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c29c7c51696946cf8d71719c5a7ae719, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ArViewModeController
+  defaultMode: 0
+--- !u!114 &1782686065
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1782686057}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: afd8c2e27dc74156ad5227c7711e99ae, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ArRotationHealthLog
+  forceEnabled: 0
 --- !u!1 &1818792346
 GameObject:
   m_ObjectHideFlags: 0

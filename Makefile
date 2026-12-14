@@ -24,9 +24,8 @@ DISPLAY   ?= :1
 
 .PHONY: help ssh logs status restart deploy release health indexes backend-debug \
         ds-tokens ds-icons ds-setup ds-test ds-test-play ds-shots ds-compile ui-setup ui-beaches-setup \
-        articles articles-check \
-        ar-sim ar-sweep \
-        apk apk-install apk-run apk-log apk-token device win-build
+        articles articles-check print-models \
+        apk apk-sideload apk-install apk-run apk-log apk-token device win-build
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -56,6 +55,30 @@ release: ## Push local main to GitHub, then deploy on the VM
 
 health: ## Hit the backend endpoints from the VM's localhost (count expects 401)
 	$(REMOTE)="curl -s -o /dev/null -w 'count: HTTP %{http_code} (expect 401)\n' localhost:8000/api/v1/avistamentos/count; curl -s -o /dev/null -w 'root:  HTTP %{http_code}\n' localhost:8000/"
+
+## --- Field diagnostics (tester builds -> bucket -> this machine) -----------
+# Tester builds upload their diagnostics through POST /api/v1/diagnostics to
+# gs://avistamentos/diagnostics/<install_id>/<session_id>/<name>. diag-pull
+# mirrors that prefix into the gitignored .diagnostics/ and summarises it. The
+# rsync never deletes locally (no --delete-unmatched-destination-objects), so
+# the merged session.jsonl the summariser writes into each session folder
+# survives a re-pull. Stdlib Python, no venv.
+#   make diag-summary SESSION=<id>   one session (id or id prefix)
+#   make diag-summary ERRORS=1       every error/exception in full, with stacks
+
+GCP_PROJECT := mergulho-virtual-2025
+DIAG_BUCKET := gs://avistamentos/diagnostics
+DIAG_DIR    := .diagnostics
+
+.PHONY: diag-pull diag-summary
+
+diag-pull: ## Mirror gs://avistamentos/diagnostics/ into .diagnostics/ and summarise it
+	@mkdir -p $(DIAG_DIR)
+	gcloud storage rsync -r --project=$(GCP_PROJECT) $(DIAG_BUCKET)/ $(DIAG_DIR)/
+	@$(MAKE) --no-print-directory diag-summary
+
+diag-summary: ## Summarise the sessions already in .diagnostics/ (SESSION=<id>, ERRORS=1)
+	@python3 tools/diag/summarize.py $(DIAG_DIR) $(if $(SESSION),--session '$(SESSION)',) $(if $(ERRORS),--errors,)
 
 ## --- Firestore indexes (run from repo root, local) -------------------------
 
@@ -145,40 +168,14 @@ articles: ## Build Assets/Resources/articles.json from content/articles/*.md (VE
 articles-check: ## Validate content/articles/*.md without writing anything (CI / pre-commit)
 	@python3 tools/build_articles.py --check
 
-## --- AR wave-drift simulation (Unity CLI — CLOSE THE UNITY EDITOR FIRST) ---
-# Offline harness that reproduces wave-induced AR drift and scores stabilizers
-# against it. Pure CPU: -nographics is correct here (no panels to rasterise).
-# Filter to one scenario with `make ar-sim ARSIM=pan`. Writes CSV time series +
-# manifest.json to the gitignored .arsim/ at the repo root.
-
-ar-sim: ## Run the offline AR wave-drift sweep and print the metrics table (headless)
-	@mkdir -p $(ULOG)
-	@MV_ARSIM_FILTER="$(ARSIM)" $(UNITY) -batchmode -quit -nographics -projectPath $(UPROJ) \
-		-executeMethod MergulhoVirtual.ArSim.ArSimHarness.RunAllHeadless \
-		-logFile $(ULOG)/ar-sim.log \
-		|| { echo "FAILED — last 60 log lines:"; tail -60 $(ULOG)/ar-sim.log; exit 1; }
-	@sed -n '/^AR-SIM-TABLE-BEGIN$$/,/^AR-SIM-TABLE-END$$/p' $(ULOG)/ar-sim.log | sed '1d;$$d'
-	@echo "ar-sim OK (log: $(ULOG)/ar-sim.log)"
-
-# Sweeps the wave model's least-grounded parameters and reports whether the
-# RANKING of the stabilizers survives them. Three blocks, selected with
-# `make ar-sweep BLOCK=device|jumps|threshold` (default: all three):
-#   device     a_th x relaxationFraction
-#   jumps      jumpRateHz / jumpMedianM / jumpTriggerM / genuineJumpFraction, one at a time
-#   threshold  relocalizationJumpThreshold as a CONTINUUM x genuineJumpFraction -- the
-#              crossover that decides whether "suppress every translation" holds up
-#   budget     the correction budget's ASSUMED error rate x the model's TRUE rate --
-#              the robustness question for the path-based gate (a match is not a
-#              result; the off-diagonal is)
-# Slower than ar-sim: dozens of full sweeps.
-ar-sweep: ## Sweep the wave model's weak parameters and report ranking stability (headless; BLOCK=device|jumps|threshold|budget)
-	@mkdir -p $(ULOG)
-	@MV_ARSWEEP_BLOCK="$(BLOCK)" $(UNITY) -batchmode -quit -nographics -projectPath $(UPROJ) \
-		-executeMethod MergulhoVirtual.ArSim.ArSimSweep.RunAllHeadless \
-		-logFile $(ULOG)/ar-sweep.log \
-		|| { echo "FAILED — last 60 log lines:"; tail -60 $(ULOG)/ar-sweep.log; exit 1; }
-	@sed -n '/^AR-SWEEP-TABLE-BEGIN$$/,/^AR-SWEEP-TABLE-END$$/p' $(ULOG)/ar-sweep.log | sed '1d;$$d'
-	@echo "ar-sweep OK (log: $(ULOG)/ar-sweep.log)"
+# Reads the shark FBXs straight from Assets/Models with Blender (not Unity), so
+# the editor can stay open. Fails if any written STL/3MF is not watertight.
+BLENDER   ?= blender
+LENGTH_MM ?= 150
+print-models: ## Export every shark to 3d_print/ as STL + 3MF + textured OBJ (LENGTH_MM=150 nose-to-tail)
+	@log=$$(mktemp); \
+	$(BLENDER) -b --python-exit-code 1 --python tools/export_sharks_for_print.py -- --length-mm $(LENGTH_MM) >$$log 2>&1; \
+	status=$$?; grep -E '^(REPORT|OK|NOT|  )|Error' $$log; rm -f $$log; exit $$status
 
 ds-compile: ## Headless compile check (imports + compiles, no side effects)
 	@mkdir -p $(ULOG)
@@ -199,16 +196,24 @@ ds-compile: ## Headless compile check (imports + compiles, no side effects)
 # token to logcat on first run. Register that token once in Firebase Console ->
 # App Check -> Manage debug tokens, or every /api/v1 call comes back 401.
 # `make apk DEV=0` builds release (Play Integrity) instead.
+#
+# DIAGNOSTICS=1 adds the MV_DIAGNOSTICS define for that build only: it switches
+# the field "flight recorder" on in a RELEASE build (a development build has it
+# on regardless). `make apk-sideload` passes it; a Play-Store build must not.
+# See CLAUDE.md, "Field diagnostics (tester builds)".
 # ---------------------------------------------------------------------------
 
 APK    ?= $(UPROJ)/Builds/Android/mergulho-virtual.apk
 APPID  := dev.mergulhovirtual
 DEV    ?= 1
+APPCHECK_DEBUG ?= 0
+DIAGNOSTICS ?= 0
 
-apk: ## Build an Android APK headlessly (development; DEV=0 for release, APK=path to override)
+apk: ## Build an Android APK headlessly (development; DEV=0 for release, DIAGNOSTICS=1 to record field diagnostics, APK=path to override)
 	@mkdir -p $(ULOG)
 	@echo "Building $(if $(filter 0,$(DEV)),release,development) APK (IL2CPP/ARM64 — first build can take 10-30 min)..."
-	@MV_BUILD_OUTPUT="$(abspath $(APK))" MV_BUILD_DEV=$(DEV) \
+	@MV_BUILD_OUTPUT="$(abspath $(APK))" MV_BUILD_DEV=$(DEV) MV_BUILD_APPCHECK_DEBUG=$(APPCHECK_DEBUG) \
+		MV_BUILD_DIAGNOSTICS=$(DIAGNOSTICS) \
 		$(UNITY) -batchmode -quit -nographics -projectPath $(UPROJ) \
 		-buildTarget Android \
 		-executeMethod AndroidBuilder.BuildApk \
@@ -217,6 +222,9 @@ apk: ## Build an Android APK headlessly (development; DEV=0 for release, APK=pat
 		     grep -E "error CS|AndroidBuilder\]|BuildFailedException|error:" $(ULOG)/android-build.log | head -40; \
 		     echo "(full log: $(ULOG)/android-build.log)"; exit 1; }
 	@ls -lh $(APK) | awk '{ printf "apk OK — %s (%s)\n", $$9, $$5 }'
+
+apk-sideload: ## Release APK for testers (no debug UI; App Check debug provider; field diagnostics recorder ON)
+	@$(MAKE) --no-print-directory apk DEV=0 APPCHECK_DEBUG=1 DIAGNOSTICS=1
 
 apk-install: ## Install the built APK on the connected device (adb)
 	@adb get-state >/dev/null 2>&1 || { echo "No device — plug the phone in, enable USB debugging, accept the RSA prompt."; exit 1; }
@@ -252,9 +260,10 @@ device: apk apk-install apk-run ## Build, install and launch in one go
 # MergulhoVirtual_Data/ and UnityPlayer.dll beside it).
 # ---------------------------------------------------------------------------
 
-win-build: ## Build the Windows review .exe for the designer (headless; editor closed)
+win-build: ## Build the Windows review .exe for the designer (headless; editor closed; DIAGNOSTICS=1 adds MV_DIAGNOSTICS)
 	@mkdir -p $(ULOG)
-	@$(UNITY) -batchmode -quit -nographics -projectPath $(UPROJ) \
+	@MV_BUILD_DIAGNOSTICS=$(DIAGNOSTICS) \
+		$(UNITY) -batchmode -quit -nographics -projectPath $(UPROJ) \
 		-buildTarget Win64 \
 		-executeMethod WindowsReviewBuild.BuildHeadless \
 		-logFile $(ULOG)/win-build.log \

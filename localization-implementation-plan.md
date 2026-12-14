@@ -447,9 +447,9 @@ narrow-phone section come back. Use `MV_SHOT_WIDTH=360 MV_SHOT_HEIGHT=640` with 
   `"Avistamento não encontrado"` appears 4× in
   [avistamentos_admin.py](src/backend/api/endpoints/avistamentos_admin.py#L132) — the *admin*
   router, behind Cloudflare Access, not `/api/v1`.
-- **AR telemetry strings.** `ArStabilizationController.BuildTelemetry()` emits Portuguese
-  (`"Fusão aguardando GNSS…"`, `"(bússola — ande ~8 m p/ refinar)"`), but CLAUDE.md records
-  that it has **no on-screen consumer** — it is a log line for the maintainer. Leave it.
+- **AR telemetry strings.** No longer exist: `ArStabilizationController.BuildTelemetry()`, which
+  emitted Portuguese log lines with no on-screen consumer, was removed with the GPS/Kalman layer
+  on 2026-11-26. Nothing to translate.
 
 **Text baked into images — no live risk, one revival risk.** Nine legacy PNGs under
 `Assets/Images/UI/` carry English text (`buttons_about`, `buttons_animals`, `buttons_ar`,

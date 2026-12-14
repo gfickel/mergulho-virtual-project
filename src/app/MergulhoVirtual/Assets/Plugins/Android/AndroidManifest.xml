@@ -17,7 +17,7 @@
     </activity>
   </application>
   <uses-permission android:name="android.permission.VIBRATE" />
-  <!-- GnssProvider subscribes to the raw GPS provider via LocationManager; Unity only
-       auto-injects this for Input.location, so declare it explicitly. -->
+  <!-- GPSHandler reads the device location (Input.location) and requests this at
+       runtime; declared explicitly rather than relying on Unity's auto-injection. -->
   <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 </manifest>

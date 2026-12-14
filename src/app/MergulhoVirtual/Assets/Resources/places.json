@@ -213,7 +213,8 @@
         "lat": -3.8554381,
         "lon": -32.4457048
       }
-    ]
+    ],
+    "photoCredit": "Foto: Marina Feldhues / CC BY-SA 3.0 (Wikimedia Commons)"
   },
   {
     "name": "Baía dos Porcos",
@@ -466,7 +467,9 @@
         "lon": -32.43608511962806
       }
     ],
-    "description": "Pequena praia deserta entre a Cacimba do Padre e a Praia do Bode, com vista para os Morros Dois Irmãos. Cercada por formações rochosas e pouco frequentada, oferece um dos cenários mais reservados do Mar de Dentro."
+    "description": "Pequena praia deserta entre a Cacimba do Padre e a Praia do Bode, com vista para os Morros Dois Irmãos. Cercada por formações rochosas e pouco frequentada, oferece um dos cenários mais reservados do Mar de Dentro.",
+    "imageName": "praia_da_quixaba",
+    "photoCredit": "Foto: Alyson Abreu / CC BY-SA 4.0 (Wikimedia Commons)"
   },
   {
     "name": "Praia do Bode",
@@ -662,7 +665,9 @@
         "lon": -32.4318629
       }
     ],
-    "description": "Pequena praia de 220 metros, uma das menos frequentadas da ilha, com águas muito transparentes e ondas fracas. Compartilha a faixa de areia com a Quixabinha à esquerda e, na maré baixa, é possível chegar a pé a partir da Praia do Bode."
+    "description": "Pequena praia de 220 metros, uma das menos frequentadas da ilha, com águas muito transparentes e ondas fracas. Compartilha a faixa de areia com a Quixabinha à esquerda e, na maré baixa, é possível chegar a pé a partir da Praia do Bode.",
+    "imageName": "praia_do_americano",
+    "photoCredit": "Foto: Jankel voto / CC BY-SA 3.0 (Wikimedia Commons)"
   },
   {
     "name": "Boldró Beach",
@@ -1410,7 +1415,9 @@
         "lon": -32.39842019517016
       }
     ],
-    "description": "Pequena enseada do Mar de Fora, próxima ao Buraco da Raquel, conhecida entre mergulhadores pelas águas profundas e pelas formações rochosas que abrigam fauna marinha variada."
+    "description": "Pequena enseada do Mar de Fora, próxima ao Buraco da Raquel, conhecida entre mergulhadores pelas águas profundas e pelas formações rochosas que abrigam fauna marinha variada.",
+    "imageName": "sharks_cove",
+    "photoCredit": "Foto: Mjmenossi / CC BY-SA 4.0 (Wikimedia Commons)"
   },
   {
     "name": "Buraco da Raquel",

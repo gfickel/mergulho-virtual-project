@@ -48,6 +48,18 @@ namespace MergulhoVirtual.DesignSystem
 
         public IReadOnlyList<string> Choices => _choices;
 
+        /// <summary>
+        /// Replaces the choice list. The selection is positional: an
+        /// <see cref="Index"/> the new list still has is kept, one it no longer has
+        /// clears to -1 (raising <see cref="SelectionChanged"/>).
+        ///
+        /// <para>A kept index does NOT raise <see cref="SelectionChanged"/> — the
+        /// index did not change — but the text at that index may have, so the
+        /// displayed value is refreshed here unconditionally. It used to be written
+        /// only by the <see cref="Index"/> setter, which returns early when the index
+        /// is unchanged: after a relabel or a reorder the field went on showing the
+        /// old string while <see cref="Value"/> already returned the new one.</para>
+        /// </summary>
         public void SetChoices(IEnumerable<string> choices)
         {
             _choices.Clear();
@@ -55,6 +67,7 @@ namespace MergulhoVirtual.DesignSystem
                 _choices.AddRange(choices);
             if (_index >= _choices.Count)
                 Index = -1;
+            RefreshDisplayedValue();
         }
 
         /// <summary>Selected choice index; out-of-range values clear to -1.</summary>
@@ -67,8 +80,7 @@ namespace MergulhoVirtual.DesignSystem
                 if (next == _index)
                     return;
                 _index = next;
-                _value.text = _index >= 0 ? _choices[_index] : "";
-                UpdateFloating();
+                RefreshDisplayedValue();
                 SelectionChanged?.Invoke(_index);
             }
         }
@@ -127,6 +139,15 @@ namespace MergulhoVirtual.DesignSystem
                 _arrow.Icon = ArrowClosedIcon;
                 UpdateFloating();
             };
+        }
+
+        /// <summary>The one place the field's text is written, so it cannot drift
+        /// from <see cref="Value"/> — plus the floating-label state that depends on
+        /// whether there is a value to show.</summary>
+        void RefreshDisplayedValue()
+        {
+            _value.text = Value;
+            UpdateFloating();
         }
 
         void UpdateFloating()

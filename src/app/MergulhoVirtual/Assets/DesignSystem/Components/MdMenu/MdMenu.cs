@@ -63,6 +63,8 @@ namespace MergulhoVirtual.DesignSystem
     /// (above when there's no room), at least as wide as the anchor, clamped
     /// to the panel. Selecting an item invokes the callback and closes;
     /// tapping outside closes without selecting. One-shot: Open() per showing.
+    /// A list taller than the popup opens scrolled so the selected row is in
+    /// view (see <see cref="RevealSelected"/>).
     /// </summary>
     public sealed class MdMenu
     {
@@ -78,8 +80,11 @@ namespace MergulhoVirtual.DesignSystem
         readonly VisualElement _layer;
         readonly VisualElement _scrim;
         readonly VisualElement _menu;
+        readonly ScrollView _scroll;
+        readonly VisualElement _selectedItem;
         readonly Rect _anchorRect;
         bool _closed;
+        bool _selectionRevealed;
 
         /// <summary>Raised exactly once, on any dismissal (selection or scrim).</summary>
         public event Action Closed;
@@ -108,15 +113,17 @@ namespace MergulhoVirtual.DesignSystem
             // Hidden until positioned, so it doesn't flash at (0,0) for a frame.
             _menu.style.visibility = Visibility.Hidden;
 
-            var scroll = new ScrollView(ScrollViewMode.Vertical);
-            scroll.AddToClassList(ScrollClassName);
+            var scroll = _scroll = CreateItemScroll();
             for (int i = 0; i < items.Count; i++)
             {
                 int index = i;
                 var item = new VisualElement { name = $"item-{i}" };
                 item.AddToClassList(ItemClassName);
                 if (i == selectedIndex)
+                {
                     item.AddToClassList(ItemSelectedClassName);
+                    _selectedItem = item;
+                }
 
                 var stateLayer = new VisualElement { name = "state-layer", pickingMode = PickingMode.Ignore };
                 stateLayer.AddToClassList("md-state-layer");
@@ -140,6 +147,25 @@ namespace MergulhoVirtual.DesignSystem
             _menu.RegisterCallback<GeometryChangedEvent>(_ => Reposition());
         }
 
+        /// <summary>
+        /// The popup's scrolling item container — the ONE place it is constructed.
+        /// Factored out of the constructor because <see cref="Open"/> needs an anchor
+        /// already attached to a panel and EditMode has none, so this is the seam its
+        /// regression test can reach (same internal-test-seam pattern as the rest of
+        /// the design system).
+        /// </summary>
+        internal static ScrollView CreateItemScroll()
+        {
+            var scroll = new ScrollView(ScrollViewMode.Vertical);
+            scroll.AddToClassList(ScrollClassName);
+            // 1 ms, not the stock 16: the fling's scheduled callback has no phase
+            // accumulator, so a 16 ms gate skips every other frame at 90 Hz and the
+            // list coasts at 45 Hz — and the beach picker's 18 entries are genuinely
+            // flingable. Free when idle: the animation self-pauses at zero velocity.
+            scroll.elasticAnimationIntervalMs = 1;
+            return scroll;
+        }
+
         void Reposition()
         {
             var bounds = _layer.contentRect;
@@ -151,7 +177,95 @@ namespace MergulhoVirtual.DesignSystem
                 top = Mathf.Max(0f, _anchorRect.yMin - height - AnchorGap);
             _menu.style.left = left;
             _menu.style.top = top;
+            // Before the popup becomes visible, so it never shows the top of the list
+            // for a frame and then jumps.
+            RevealSelected();
             _menu.style.visibility = Visibility.Visible;
+        }
+
+        /// <summary>
+        /// Opens the list scrolled to the current selection. With 18 beaches and
+        /// about 5.6 rows visible, a selection from the seventh row on was below the
+        /// fold when the menu opened at the top — so the menu appeared to have no
+        /// selection at all, which is the one thing
+        /// <see cref="ItemSelectedClassName"/> exists to show.
+        ///
+        /// <para><b>Once.</b> <see cref="Reposition"/> runs on every geometry change
+        /// of the popup (including the one its own <c>left</c>/<c>top</c> write
+        /// causes), and from the second call on the list belongs to the user: it
+        /// must not be yanked back to the selection while they scroll. The flag is
+        /// only set once the scroll view has real geometry, so a first pass that
+        /// arrives before layout does not spend it.</para>
+        ///
+        /// <para><b>Why not <c>ScrollView.ScrollTo</c>.</b> It is the obvious call
+        /// and it does not stop when it returns: whenever the panel is dirty — which
+        /// it always is inside a geometry callback — it also schedules itself to
+        /// repeat on every scheduler tick <i>until the panel is clean at that
+        /// tick</i> (<c>StartDeferredScrollTo</c> … <c>Until(!panel.isDirty)</c>),
+        /// re-scrolling the item into view each time. Anything that leaves the panel
+        /// dirty when that tick runs — a spinner, a playing video's progress tick, a
+        /// drag on this very list — keeps the loop alive, and for as long as it lives
+        /// the selected row cannot be scrolled out of view. (Read from the engine
+        /// source, not reproduced.) One explicit offset write has no afterlife. It
+        /// also lets the row be centred, which shows there are rows on both sides;
+        /// <c>ScrollTo</c> would park it flush against the bottom edge.</para>
+        /// </summary>
+        void RevealSelected()
+        {
+            if (_selectionRevealed || _selectedItem == null)
+                return;
+
+            // Rows are direct children of the scroll view's content container, so
+            // layout.y is already in content coordinates.
+            var item = _selectedItem.layout;
+            float viewport = _scroll.contentViewport.layout.height;
+            float content = _scroll.contentContainer.layout.height;
+            if (!TryGetRevealOffset(item.y, item.height, viewport, content, _scroll.scrollOffset.y,
+                    out float offset))
+                return;
+
+            _selectionRevealed = true;
+            _scroll.scrollOffset = new Vector2(_scroll.scrollOffset.x, offset);
+        }
+
+        /// <summary>
+        /// The vertical scroll offset that brings a row into view, as pure
+        /// arithmetic so EditMode can pin it (there is no layout without a panel,
+        /// and <see cref="Open"/> needs one).
+        ///
+        /// <para>Returns <b>false</b> when the geometry is not usable yet — a NaN or
+        /// non-positive size, which is what every <c>layout</c> reads before the
+        /// first pass — so the caller can try again on the next reposition instead
+        /// of deciding on garbage. Otherwise <paramref name="offset"/> is:</para>
+        /// <list type="bullet">
+        /// <item><paramref name="currentOffset"/>, unchanged, when the row is
+        /// already wholly visible (a short list, or a selection near the top:
+        /// nothing moves);</item>
+        /// <item>else the offset that <b>centres</b> the row in the viewport,
+        /// clamped to the scrollable range, so the first and last rows stop at the
+        /// list's own ends rather than leaving a gap.</item>
+        /// </list>
+        /// </summary>
+        internal static bool TryGetRevealOffset(
+            float itemTop, float itemHeight, float viewportHeight, float contentHeight,
+            float currentOffset, out float offset)
+        {
+            offset = currentOffset;
+            if (float.IsNaN(itemTop) || float.IsNaN(itemHeight) || float.IsNaN(viewportHeight)
+                || float.IsNaN(contentHeight) || float.IsNaN(currentOffset))
+                return false;
+            if (itemHeight <= 0f || viewportHeight <= 0f || contentHeight <= 0f)
+                return false;
+
+            float itemBottom = itemTop + itemHeight;
+            bool visible = itemTop >= currentOffset && itemBottom <= currentOffset + viewportHeight;
+            if (visible)
+                return true;
+
+            float max = Mathf.Max(0f, contentHeight - viewportHeight);
+            float centred = itemTop + itemHeight * 0.5f - viewportHeight * 0.5f;
+            offset = Mathf.Clamp(centred, 0f, max);
+            return true;
         }
 
         public void Close()

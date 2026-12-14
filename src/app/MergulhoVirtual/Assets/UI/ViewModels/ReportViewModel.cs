@@ -113,7 +113,22 @@ namespace MergulhoVirtual.UI
         public const string SpeciesSectionTitle = "Espécie identificada";
         public const string SizeSectionTitle = "Tamanho aproximado";
         public const string BehaviourSectionTitle = "Comportamento observado";
-        public const string PhotoSectionTitle = "Adicionar foto ou vídeo";
+        /// <summary>
+        /// <b>Departs from the design frame on purpose.</b> Tela 11/12 title this
+        /// section "Adicionar foto ou vídeo", but nothing behind it can take a
+        /// video: the picker asks the OS for <c>image/*</c> only, the one
+        /// validation message is <see cref="MissingPhotoText"/> ("Adicione uma
+        /// foto…"), and the backend's sighting endpoint accepts images only. A
+        /// heading that offers video above a control that cannot pick one is a
+        /// promise the form breaks on the first tap.
+        ///
+        /// <para>"ou vídeo" comes back when all three exist, not before: a picker
+        /// that requests video as well (<see cref="IPhotoPicker"/> and its
+        /// adapter), a backend that stores and serves one (the bucket layout and
+        /// the size ceiling — <see cref="MaxPhotoBytes"/> is a photo's), and copy
+        /// for the validation and size errors that no longer says "foto".</para>
+        /// </summary>
+        public const string PhotoSectionTitle = "Adicionar foto";
         public const string PhotoEmptyActionText = "Selecione arquivos do dispositivo";
         public const string PhotoLimitText = "Limite de tamanho: 20MB";
         /// <summary>
@@ -129,6 +144,15 @@ namespace MergulhoVirtual.UI
         public const string IdentitySectionOptionalNote = "(opcional)";
         public const string NamePlaceholder = "Seu nome";
         public const string EmailPlaceholder = "Seu melhor email";
+
+        /// <summary>Longest reporter name the field accepts — the same cap the
+        /// diagnostics sheet puts on its name field.</summary>
+        public const int MaxReporterNameLength = 80;
+
+        /// <summary>Longest e-mail the field accepts: 254 is the longest address
+        /// that can actually be delivered to (RFC 5321's 256-octet path, less the
+        /// angle brackets). A cap on typing, not a validation.</summary>
+        public const int MaxReporterEmailLength = 254;
         public const string ProfileSectionTitle = "Selecione seu perfil";
         public const string SubmitLabel = "Enviar avistamento";
         public const string PendingSectionTitle = "Seus avistamentos pendentes";
@@ -253,6 +277,7 @@ namespace MergulhoVirtual.UI
             }
 
             if (this.reports != null) this.reports.Changed += OnReportsChanged;
+            if (this.activeBeach != null) this.activeBeach.ActiveBeachChanged += OnActiveBeachChanged;
             RebuildPending();
         }
 
@@ -261,9 +286,25 @@ namespace MergulhoVirtual.UI
             if (disposed) return;
             disposed = true;
             if (reports != null) reports.Changed -= OnReportsChanged;
+            if (activeBeach != null) activeBeach.ActiveBeachChanged -= OnActiveBeachChanged;
         }
 
         void OnReportsChanged() => RefreshPending();
+
+        /// <summary>
+        /// GPS (or the manual override) resolved a different beach while the form
+        /// was open. <see cref="BeachText"/> is computed from the service on every
+        /// read, so the value was already right — what was missing was anyone
+        /// telling the screen to read it again. Without this the line kept saying
+        /// "Praia não detectada" for a fix that arrived a few seconds after the
+        /// form opened, while <see cref="Submit"/> filed the report under the
+        /// resolved beach: the form and the report disagreed about where it was.
+        ///
+        /// <para>Only <see cref="Changed"/> is raised. The pending feed does not
+        /// depend on the active beach (each row carries the beach it was filed
+        /// under), so there is nothing to rebuild.</para>
+        /// </summary>
+        void OnActiveBeachChanged(string _) => Changed?.Invoke();
 
         /// <summary>
         /// Call on every screen entry: re-reads the pending feed and drops the

@@ -126,7 +126,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 - `beaches[0].advisories` = “O acesso é feito por uma escada vertical instalada nas rochas.”
   - origem: places.json > description
-- `beaches[0].species` = `hammerhead`, `reef_shark` — origem: MainScene.unity > Beach Shark Spawner > Beaches (são os tubarões que já aparecem em realidade aumentada nesta praia).
+- `beaches[0].species` = `lemon_shark`, `tiger_shark`
+  - origem: Garla et al. 2022 (Rev. Biol. Trop.): 19 registros subaquáticos de tubarão-limão (9 adultos, 10 jovens). Martins et al. (anais do EBI, telemetria acústica de tubarão-tigre): Sancho, Cacimba do Padre e Baía dos Golfinhos têm as conexões de movimento mais fortes entre 5 tigres marcados.
 
 **Falta preencher:**
 
@@ -153,7 +154,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
   - origem: places.json > description — “Na maré baixa surgem piscinas naturais de águas transparentes, ideais para snorkeling.”
 - `beaches[1].advisories` = “Faz parte do Parque Nacional Marinho e tem visitação controlada.”
   - origem: places.json > description
-- `beaches[1].species` = `tiger_shark` — origem: MainScene.unity > Beach Shark Spawner > Beaches (são os tubarões que já aparecem em realidade aumentada nesta praia).
+- `beaches[1].species` = `reef_shark`, `nurse_shark`
+  - origem: INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: a Laje Dois Irmãos, logo em frente, abriga jovens de bico-fino o ano todo e foi um dos principais pontos de captura de tubarão-lixa (Garla, tese UNESP 2003).
 
 **Falta preencher:**
 
@@ -162,6 +164,7 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - [ ] `beaches[1].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
 - [ ] `beaches[1].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
 - [ ] `beaches[1].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
+- [ ] `beaches[1].species` — **confirmar com os biólogos**: a lista atual é uma inferência (veja a origem acima), não um registro desta praia.
 - [ ] `beaches[1].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -172,7 +175,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 **Já preenchido** (confira se está correto e complete se faltar algo):
 
-- `beaches[2].species` = `lemon_shark`, `nurse_shark` — origem: MainScene.unity > Beach Shark Spawner > Beaches (são os tubarões que já aparecem em realidade aumentada nesta praia).
+- `beaches[2].species` = `lemon_shark`, `nurse_shark`, `tiger_shark`
+  - origem: Imprensa 2020–2026: grupos de tubarão-limão caçando sardinhas e dois tubarões-lixa se alimentando junto à areia. Martins et al. (anais do EBI, telemetria acústica de tubarão-tigre): mesma conexão de movimento do Sancho.
 
 **Falta preencher:**
 
@@ -196,6 +200,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 - `beaches[3].environmentTags` = “Mar de dentro”
   - origem: places.json > description — “um dos cenários mais reservados do Mar de Dentro.”
+- `beaches[3].species` = `lemon_shark`
+  - origem: INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: fica entre a Cacimba do Padre e o Bode, dois pontos de alimentação do tubarão-limão.
 
 **Falta preencher:**
 
@@ -205,8 +211,9 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - [ ] `beaches[3].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
 - [ ] `beaches[3].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
 - [ ] `beaches[3].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[3].species` — Chips "Espécies comuns" + o card de espécie abaixo deles (Tela 4). A ordem da lista é a ordem dos chips; o primeiro já vem selecionado.
 - [ ] `beaches[3].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
+- [ ] `beaches[3].species` — **confirmar com os biólogos**: a lista atual é uma inferência (veja a origem acima), não um registro desta praia.
+- [ ] `beaches[3].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
 
@@ -220,6 +227,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
   - origem: places.json > description — “Praia tranquila do Mar de Dentro, com piscinas naturais que se formam entre as pedras na maré baixa.”
 - `beaches[4].idealTide` = “baixa”
   - origem: places.json > description — “piscinas naturais que se formam entre as pedras na maré baixa.”
+- `beaches[4].species` = `lemon_shark`
+  - origem: ISRA Noronha (sharkrayareas.org): tubarões-limão caçando sardinhas a cerca de 5 m nos arredores da Praia do Bode.
 
 **Falta preencher:**
 
@@ -228,8 +237,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - [ ] `beaches[4].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
 - [ ] `beaches[4].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
 - [ ] `beaches[4].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[4].species` — Chips "Espécies comuns" + o card de espécie abaixo deles (Tela 4). A ordem da lista é a ordem dos chips; o primeiro já vem selecionado.
 - [ ] `beaches[4].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
+- [ ] `beaches[4].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
 
@@ -241,6 +250,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 - `beaches[5].idealTide` = “baixa”
   - origem: places.json > description — “na maré baixa, é possível chegar a pé a partir da Praia do Bode.”
+- `beaches[5].species` = `lemon_shark`
+  - origem: Garla et al. 2022 (Rev. Biol. Trop.): 3 tubarões-limão (2 adultos, 1 jovem) em perseguição de corte, 2019.
 
 **Falta preencher:**
 
@@ -250,8 +261,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - [ ] `beaches[5].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
 - [ ] `beaches[5].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
 - [ ] `beaches[5].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[5].species` — Chips "Espécies comuns" + o card de espécie abaixo deles (Tela 4). A ordem da lista é a ordem dos chips; o primeiro já vem selecionado.
 - [ ] `beaches[5].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
+- [ ] `beaches[5].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
 
@@ -264,6 +275,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 - `beaches[6].environmentTags` = “Ambiente recifal”
   - origem: places.json > description — “Na maré baixa, recifes de coral ficam expostos no canto esquerdo.”
+- `beaches[6].species` = `lemon_shark`
+  - origem: INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: fica entre o Bode e a Conceição, dois pontos de alimentação do tubarão-limão.
 
 **Falta preencher:**
 
@@ -273,14 +286,20 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - [ ] `beaches[6].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
 - [ ] `beaches[6].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
 - [ ] `beaches[6].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[6].species` — Chips "Espécies comuns" + o card de espécie abaixo deles (Tela 4). A ordem da lista é a ordem dos chips; o primeiro já vem selecionado.
 - [ ] `beaches[6].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
+- [ ] `beaches[6].species` — **confirmar com os biólogos**: a lista atual é uma inferência (veja a origem acima), não um registro desta praia.
+- [ ] `beaches[6].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
 
 ### 8. Praia da Conceição
 
 - Chave no arquivo: `"name": "Praia da Conceição"`  ·  caminho: `beaches[7]`
+
+**Já preenchido** (confira se está correto e complete se faltar algo):
+
+- `beaches[7].species` = `lemon_shark`, `nurse_shark`
+  - origem: ISRA Noronha (sharkrayareas.org): 136 eventos de caça do tubarão-limão (2008–2009; o artigo original chama o ponto de Biboca). Relatório Darwin200 2025: 1 tubarão-lixa e 3 limões se alimentando.
 
 **Falta preencher:**
 
@@ -291,14 +310,19 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - [ ] `beaches[7].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
 - [ ] `beaches[7].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
 - [ ] `beaches[7].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[7].species` — Chips "Espécies comuns" + o card de espécie abaixo deles (Tela 4). A ordem da lista é a ordem dos chips; o primeiro já vem selecionado.
 - [ ] `beaches[7].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
+- [ ] `beaches[7].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
 
 ### 9. Praia do Meio
 
 - Chave no arquivo: `"name": "Praia do Meio"`  ·  caminho: `beaches[8]`
+
+**Já preenchido** (confira se está correto e complete se faltar algo):
+
+- `beaches[8].species` = `lemon_shark`, `nurse_shark`
+  - origem: Garla et al. 2022 (Rev. Biol. Trop.): 9 registros de limões jovens (2006). Garla, tese UNESP 2003: neonatos de tubarão-lixa no Morro de Fora, entre o Meio e a Conceição.
 
 **Falta preencher:**
 
@@ -309,8 +333,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - [ ] `beaches[8].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
 - [ ] `beaches[8].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
 - [ ] `beaches[8].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[8].species` — Chips "Espécies comuns" + o card de espécie abaixo deles (Tela 4). A ordem da lista é a ordem dos chips; o primeiro já vem selecionado.
 - [ ] `beaches[8].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
+- [ ] `beaches[8].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
 
@@ -324,6 +348,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
   - origem: places.json > description — “Na maré baixa surge o Buraco do Galego, piscina natural circular.”
 - `beaches[9].idealTide` = “baixa”
   - origem: places.json > description — “Na maré baixa surge o Buraco do Galego, piscina natural circular formada pelas rochas no canto direito.”
+- `beaches[9].species` = `lemon_shark`
+  - origem: INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: a vizinha Biboca tem 25 registros de limões jovens (Garla et al. 2022 (Rev. Biol. Trop.)).
 
 **Falta preencher:**
 
@@ -332,8 +358,9 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - [ ] `beaches[9].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
 - [ ] `beaches[9].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
 - [ ] `beaches[9].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[9].species` — Chips "Espécies comuns" + o card de espécie abaixo deles (Tela 4). A ordem da lista é a ordem dos chips; o primeiro já vem selecionado.
 - [ ] `beaches[9].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
+- [ ] `beaches[9].species` — **confirmar com os biólogos**: a lista atual é uma inferência (veja a origem acima), não um registro desta praia.
+- [ ] `beaches[9].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
 
@@ -341,6 +368,11 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 - Chave no arquivo: `"name": "Praia do Porto de Santo Antônio Noronha"`  ·  caminho: `beaches[10]`
 - Nome exibido na tela: **Praia do Porto de Santo Antônio** (vem de `places.json` → `displayName`)
+
+**Já preenchido** (confira se está correto e complete se faltar algo):
+
+- `beaches[10].species` = `lemon_shark`, `nurse_shark`
+  - origem: ISRA Noronha (sharkrayareas.org) e Garla, tese UNESP 2003: neonatos de tubarão-limão no porto (nov–abr); neonatos de tubarão-lixa junto à Anpesca.
 
 **Falta preencher:**
 
@@ -351,8 +383,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - [ ] `beaches[10].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
 - [ ] `beaches[10].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
 - [ ] `beaches[10].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[10].species` — Chips "Espécies comuns" + o card de espécie abaixo deles (Tela 4). A ordem da lista é a ordem dos chips; o primeiro já vem selecionado.
 - [ ] `beaches[10].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
+- [ ] `beaches[10].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
 
@@ -365,6 +397,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 - `beaches[11].environmentTags` = “Mar de fora”
   - origem: places.json > description — “Pequena enseada do Mar de Fora.”
+- `beaches[11].species` = `nurse_shark`, `lemon_shark`
+  - origem: Afonso et al. 2016 (Neotrop. Ichthyol.): agregação de 10–14 fêmeas de tubarão-lixa e acasalamento (abr–ago 2015). Tubarões-limão registrados no Alagado dos Tubarões (imprensa, 2026).
 
 **Falta preencher:**
 
@@ -374,8 +408,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - [ ] `beaches[11].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
 - [ ] `beaches[11].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
 - [ ] `beaches[11].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[11].species` — Chips "Espécies comuns" + o card de espécie abaixo deles (Tela 4). A ordem da lista é a ordem dos chips; o primeiro já vem selecionado.
 - [ ] `beaches[11].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
+- [ ] `beaches[11].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
 
@@ -389,6 +423,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
   - origem: places.json > description — “Em torno, piscinas rasas se formam nas pedras.”
 - `beaches[12].advisories` = “A descida é proibida — apenas a observação do alto é permitida.”
   - origem: places.json > description
+- `beaches[12].species` = `lemon_shark`, `nurse_shark`, `reef_shark`
+  - origem: Garla et al. 2022 (Rev. Biol. Trop.): 232 registros de tubarão-limão em 122 mergulhos (agregação de adultos e acasalamento). Garla, tese UNESP 2003: principal ponto de captura de tubarão-lixa; fêmea de bico-fino detectada na lagoa em 35% dos dias.
 
 **Falta preencher:**
 
@@ -397,8 +433,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - [ ] `beaches[12].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[12].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
 - [ ] `beaches[12].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
-- [ ] `beaches[12].species` — Chips "Espécies comuns" + o card de espécie abaixo deles (Tela 4). A ordem da lista é a ordem dos chips; o primeiro já vem selecionado.
 - [ ] `beaches[12].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
+- [ ] `beaches[12].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
 
@@ -412,6 +448,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
   - origem: places.json > description — “duas piscinas naturais entre as rochas premiam o esforço.”
 - `beaches[13].advisories` = “O acesso é por trilha de alta dificuldade, com guia credenciado obrigatório (cerca de 3,5 horas só de ida).”; “O uso de protetor solar é proibido antes do banho.”
   - origem: places.json > description
+- `beaches[13].species` = `lemon_shark`, `reef_shark`
+  - origem: Garla, tese UNESP 2003 e Garla et al. 2022 (Rev. Biol. Trop.): até 11 neonatos de tubarão-limão por dia nas piscinas de maré; neonatos de bico-fino capturados no trecho Pontinha–Porto, que inclui a Caieira.
 
 **Falta preencher:**
 
@@ -420,8 +458,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - [ ] `beaches[13].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[13].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
 - [ ] `beaches[13].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
-- [ ] `beaches[13].species` — Chips "Espécies comuns" + o card de espécie abaixo deles (Tela 4). A ordem da lista é a ordem dos chips; o primeiro já vem selecionado.
 - [ ] `beaches[13].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
+- [ ] `beaches[13].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
 
@@ -436,6 +474,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
   - origem: places.json > description — “Um dos atrativos mais procurados do Parque Nacional, é uma piscina natural rasa abrigada por recifes.”
 - `beaches[14].advisories` = “O acesso é por trilha guiada com horário marcado e o banho dura 30 minutos.”; “O uso de dermocosméticos como protetor solar é proibido.”
   - origem: places.json > description
+- `beaches[14].species` = `lemon_shark`
+  - origem: INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: mesmo ambiente de piscina de maré, ao lado do trecho Caieira–Pontinha onde há neonatos de tubarão-limão.
 
 **Falta preencher:**
 
@@ -444,8 +484,9 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - [ ] `beaches[14].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[14].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
 - [ ] `beaches[14].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
-- [ ] `beaches[14].species` — Chips "Espécies comuns" + o card de espécie abaixo deles (Tela 4). A ordem da lista é a ordem dos chips; o primeiro já vem selecionado.
 - [ ] `beaches[14].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
+- [ ] `beaches[14].species` — **confirmar com os biólogos**: a lista atual é uma inferência (veja a origem acima), não um registro desta praia.
+- [ ] `beaches[14].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
 
@@ -460,6 +501,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
   - origem: places.json > description — “Baía cercada por recifes e área de manguezal.”
 - `beaches[15].advisories` = “O snorkeling é permitido apenas nas raias delimitadas.”; “É proibido pisar nos recifes ou tocar a fauna.”
   - origem: places.json > description
+- `beaches[15].species` = `lemon_shark`, `nurse_shark`, `tiger_shark`
+  - origem: ISRA Noronha (sharkrayareas.org): berçário e área de alimentação do tubarão-limão. Afonso et al. 2016 (Neotrop. Ichthyol.): 12 acasalamentos de tubarão-lixa (2015). Tubarão-tigre: incidentes de 2015 e 2022 e detecções por telemetria acústica.
 
 **Falta preencher:**
 
@@ -468,8 +511,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - [ ] `beaches[15].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[15].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
 - [ ] `beaches[15].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
-- [ ] `beaches[15].species` — Chips "Espécies comuns" + o card de espécie abaixo deles (Tela 4). A ordem da lista é a ordem dos chips; o primeiro já vem selecionado.
 - [ ] `beaches[15].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
+- [ ] `beaches[15].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
 
@@ -483,6 +526,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
   - origem: places.json > description — “Tem fortes correntes e formações de recife.”
 - `beaches[16].advisories` = “Não é permitido caminhar sobre os recifes nem nadar fora das áreas indicadas.”
   - origem: places.json > description
+- `beaches[16].species` = `lemon_shark`, `tiger_shark`
+  - origem: ISRA Noronha (sharkrayareas.org): neonatos de tubarão-limão (nov–abr). Imprensa, dez 2025: receptor acústico com mais detecções de tubarão-tigre do que o Sueste.
 
 **Falta preencher:**
 
@@ -491,8 +536,8 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - [ ] `beaches[16].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[16].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
 - [ ] `beaches[16].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
-- [ ] `beaches[16].species` — Chips "Espécies comuns" + o card de espécie abaixo deles (Tela 4). A ordem da lista é a ordem dos chips; o primeiro já vem selecionado.
 - [ ] `beaches[16].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
+- [ ] `beaches[16].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
 

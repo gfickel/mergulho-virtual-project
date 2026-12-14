@@ -66,6 +66,14 @@ public class InstagramPostWidget : MonoBehaviour
     // Don't re-hit the backend more often than this while navigating screens.
     private const float RefreshIntervalSeconds = 300f;
 
+    // Minting an App Check token is sub-second; past this the fetch is hung
+    // (Firebase's dependency check not returning), not slow.
+    private const float TokenWaitTimeoutSeconds = 10f;
+
+    // Per request, enforced by the transport. Without one a half-open socket
+    // never completes and the section sits on "Carregando…" indefinitely.
+    private const int RequestTimeoutSeconds = 20;
+
     private InstagramPostData current;
     private string currentJson;       // exact JSON text backing `current` (change detection)
     private Texture2D mediaTexture;
@@ -113,7 +121,21 @@ public class InstagramPostWidget : MonoBehaviour
         // Null until Firebase is installed + FIREBASE_APPCHECK_ENABLED defined;
         // a BACKEND_DEBUG=1 backend ignores the missing header.
         Task<string> tokenTask = AppCheckTokenProvider.GetTokenAsync();
-        while (!tokenTask.IsCompleted) yield return null;
+        // Bounded: a token fetch that never completes would otherwise leave the
+        // loading indicator up for as long as the screen is open. realtime, not
+        // Time.time, so a paused or slowed timeScale cannot stretch the deadline.
+        float tokenDeadline = Time.realtimeSinceStartup + TokenWaitTimeoutSeconds;
+        while (!tokenTask.IsCompleted)
+        {
+            if (Time.realtimeSinceStartup >= tokenDeadline)
+            {
+                Debug.Log($"[InstagramPostWidget] app check token timed out after " +
+                          $"{TokenWaitTimeoutSeconds:F0}s");
+                OnFetchFailed();
+                yield break;
+            }
+            yield return null;
+        }
         string token = tokenTask.Status == TaskStatus.RanToCompletion ? tokenTask.Result : null;
 
         string json;
@@ -121,6 +143,7 @@ public class InstagramPostWidget : MonoBehaviour
         {
             if (!string.IsNullOrEmpty(token))
                 req.SetRequestHeader("X-Firebase-AppCheck", token);
+            req.timeout = RequestTimeoutSeconds;
             yield return req.SendWebRequest();
 
             if (req.result != UnityWebRequest.Result.Success)
@@ -128,6 +151,7 @@ public class InstagramPostWidget : MonoBehaviour
                 // 404 = backend has nothing cached yet; others = network/auth.
                 Debug.Log($"[InstagramPostWidget] latest-post fetch failed " +
                           $"(HTTP {req.responseCode}): {req.error}");
+                Diag.HttpFailure("/api/v1/latest-post", req.responseCode, req.error);
                 OnFetchFailed();
                 yield break;
             }
@@ -161,12 +185,14 @@ public class InstagramPostWidget : MonoBehaviour
         {
             if (!string.IsNullOrEmpty(token))
                 req.SetRequestHeader("X-Firebase-AppCheck", token);
+            req.timeout = RequestTimeoutSeconds;
             yield return req.SendWebRequest();
 
             if (req.result != UnityWebRequest.Result.Success)
             {
                 Debug.Log($"[InstagramPostWidget] image fetch failed " +
                           $"(HTTP {req.responseCode}): {req.error}");
+                Diag.HttpFailure("/api/v1/latest-post/image", req.responseCode, req.error);
                 OnFetchFailed();
                 yield break;
             }

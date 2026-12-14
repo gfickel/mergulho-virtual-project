@@ -42,9 +42,9 @@ tools/design_system/fonts_src/
 # responsive-layout checking. Same rule as .shots/: regenerated, never committed.
 /.shots-devices/
 
-# AR wave-drift simulation output (make ar-sim) — per-run CSV time series +
-# manifest.json. Regenerated on demand, never committed (same rule as .shots/).
-/.arsim/
+# Field diagnostics pulled from gs://avistamentos/diagnostics/ (make diag-pull)
+# — tester session logs, report screenshots, exit traces. Never committed.
+/.diagnostics/
 
 # Headless Android build output (make apk)
 Builds/

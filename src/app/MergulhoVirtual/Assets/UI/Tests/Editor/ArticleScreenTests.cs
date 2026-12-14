@@ -533,6 +533,96 @@ namespace MergulhoVirtual.UI.Tests
             Assert.That(screen.Q<Label>(className: "mv-conteudo__paragraph").text, Is.EqualTo(text));
         }
 
+        // ---- Links: pickable when, and only when, the text carries one -------
+
+        /// <summary>The exact shape <c>tools/build_articles.py</c> emits for
+        /// <c>[label](https://…)</c> — the <c>&lt;u&gt;</c> is the link's whole visual
+        /// treatment, since an <c>&lt;a href&gt;</c> span gets none of its own.</summary>
+        const string LinkText =
+            "O projeto fica em <a href=\"https://mergulhovirtual.dev\"><u>mergulhovirtual.dev</u></a>.";
+
+        /// <summary>
+        /// UI Toolkit opens an <c>&lt;a href&gt;</c> itself, from a pointer-up callback
+        /// registered on the label — and a callback on an element that can never be the
+        /// pointer target never runs. Every body label used to be
+        /// <see cref="PickingMode.Ignore"/>, so both shipped links were dead. This pins
+        /// the half EditMode can see: the label is a possible target. Whether the tap
+        /// then opens the browser is UI Toolkit's code and needs a panel and a device.
+        /// </summary>
+        [Test]
+        public void AParagraphWithALinkIsPickable_SoUiToolkitsLinkHandlerCanRun()
+        {
+            catalog.Items.Add(NewArticle("a", null, null, Paragraph(LinkText)));
+            var screen = NewScreen();
+            vm.Show("a");
+            screen.OnEnter();
+
+            Assert.That(screen.Q<Label>(className: "mv-conteudo__paragraph").pickingMode,
+                Is.EqualTo(PickingMode.Position));
+        }
+
+        /// <summary>The other half of "only when": plain or merely emphasised prose
+        /// stays out of the picking tree, exactly as before the fix.</summary>
+        [Test]
+        public void AParagraphWithoutALinkStaysNonPickable()
+        {
+            catalog.Items.Add(NewArticle("a", null, null,
+                Paragraph("Texto simples."),
+                Paragraph("Com <b>negrito</b>, <i>itálico</i> e <u>sublinhado</u>, mas sem link."),
+                // An author who TYPED a link tag: the build script wraps the `<` in
+                // noparse, so this is literal text and must not turn the label pickable.
+                Paragraph("Escreva <noparse><</noparse>a href=\"https://x.dev\">assim.")));
+            var screen = NewScreen();
+            vm.Show("a");
+            screen.OnEnter();
+
+            var paragraphs = screen.Query<Label>(className: "mv-conteudo__paragraph").ToList();
+            Assert.That(paragraphs, Has.Count.EqualTo(3));
+            foreach (var paragraph in paragraphs)
+                Assert.That(paragraph.pickingMode, Is.EqualTo(PickingMode.Ignore), paragraph.text);
+        }
+
+        /// <summary>
+        /// The same rule on every other label that receives inline-formatted body text:
+        /// bullet items, callout bodies, quote text, figure captions, and the numbered
+        /// list's item labels (inside <see cref="MvNumberedList"/>). One linked and one
+        /// plain instance of each, so a builder that hard-codes either mode fails.
+        /// </summary>
+        [Test]
+        public void EveryOtherBodyTextLabelFollowsTheSameLinkRule()
+        {
+            Resolves("Beaches/sancho", "Beaches/sueste");
+            catalog.Items.Add(NewArticle("a", null, null,
+                Bullets(LinkText, "sem link"),
+                Numbered(LinkText, "sem link"),
+                Callout(ArticleCalloutTone.Info, LinkText),
+                Callout(ArticleCalloutTone.Info, "sem link"),
+                Quote(LinkText),
+                Quote("sem link"),
+                Figure("Beaches/sancho", LinkText),
+                Figure("Beaches/sueste", "sem link")));
+            var screen = NewScreen();
+            vm.Show("a");
+            screen.OnEnter();
+
+            foreach (string className in new[]
+            {
+                "mv-conteudo__bullet-text",
+                MvNumberedList.TextClassName,
+                "mv-conteudo__callout-text",
+                "mv-conteudo__quote-text",
+                "mv-conteudo__figure-caption",
+            })
+            {
+                var labels = screen.Query<Label>(className: className).ToList();
+                Assert.That(labels, Has.Count.EqualTo(2), className);
+                Assert.That(labels[0].pickingMode, Is.EqualTo(PickingMode.Position),
+                    className + ": the linked one must be able to receive the tap");
+                Assert.That(labels[1].pickingMode, Is.EqualTo(PickingMode.Ignore),
+                    className + ": the plain one stays out of the picking tree");
+            }
+        }
+
         [Test]
         public void ABulletListIsOneRowPerItem_WithTheViewModelsMarker()
         {

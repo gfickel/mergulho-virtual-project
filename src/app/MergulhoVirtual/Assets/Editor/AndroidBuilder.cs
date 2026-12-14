@@ -10,6 +10,8 @@ using UnityEngine;
 ///
 ///   make apk            development build (default)
 ///   make apk DEV=0      release build
+///   make apk-sideload   release build that keeps the App Check debug provider
+///                       and records field diagnostics (the tester build)
 ///
 /// Headless: Unity -batchmode -quit -buildTarget Android
 ///                 -executeMethod AndroidBuilder.BuildApk
@@ -28,6 +30,22 @@ using UnityEngine;
 /// Play Integrity, which wants Play-Store distribution for a PLAY_RECOGNIZED
 /// verdict. Development is the proven path for on-device checks; see CLAUDE.md
 /// § "Debug tokens — editor and device differ".</para>
+///
+/// <para><b>MV_BUILD_APPCHECK_DEBUG=1</b> adds the MV_APPCHECK_DEBUG_PROVIDER
+/// define for this build only (<c>extraScriptingDefines</c>, never written to
+/// ProjectSettings). It is for a release APK handed out outside the Play Store:
+/// no development watermark or debug overlay, but App Check still uses the
+/// debug provider, because a sideloaded install can never pass Play Integrity.
+/// Each phone's token still has to be registered in the Firebase Console.</para>
+///
+/// <para><b>MV_BUILD_DIAGNOSTICS=1</b> adds the MV_DIAGNOSTICS define the same
+/// way: it switches the field "flight recorder" on in a RELEASE build
+/// (DiagnosticsBuild.Enabled — a development build has it on regardless).
+/// <c>make apk-sideload</c> passes both; a Play-Store build passes neither. See
+/// CLAUDE.md § "Field diagnostics (tester builds)".</para>
+///
+/// <para>Every build is stamped with the commit it was made from
+/// (<see cref="BuildInfoStamp"/>), which the recorder writes into its header.</para>
 /// </summary>
 public static class AndroidBuilder
 {
@@ -55,6 +73,8 @@ public static class AndroidBuilder
         }
 
         var development = ReadBool("MV_BUILD_DEV", defaultValue: true);
+        var appCheckDebug = ReadBool("MV_BUILD_APPCHECK_DEBUG", defaultValue: false);
+        var diagnostics = ReadBool("MV_BUILD_DIAGNOSTICS", defaultValue: false);
         var output = ReadString("MV_BUILD_OUTPUT", DefaultOutput);
         if (!Path.IsPathRooted(output))
             output = Path.GetFullPath(output);
@@ -80,16 +100,31 @@ public static class AndroidBuilder
                   $"  package:      {PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android)}\n" +
                   $"  architecture: {PlayerSettings.Android.targetArchitectures}\n" +
                   $"  backend:      {PlayerSettings.GetScriptingBackend(NamedBuildTarget.Android)}\n" +
-                  $"  defines:      {PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.Android)}");
+                  $"  defines:      {PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.Android)}\n" +
+                  $"  app check:    {(development || appCheckDebug ? "debug provider" : "Play Integrity")}\n" +
+                  $"  diagnostics:  {(diagnostics ? "ON (MV_DIAGNOSTICS)" : development ? "ON (development build)" : "off")}");
 
-        var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+        // Per-build defines: never written to ProjectSettings, so a plain
+        // `make apk DEV=0` carries neither.
+        var extraDefines = new System.Collections.Generic.List<string>();
+        if (appCheckDebug) extraDefines.Add("MV_APPCHECK_DEBUG_PROVIDER");
+        if (diagnostics) extraDefines.Add("MV_DIAGNOSTICS");
+
+        BuildReport report;
+        // Stamps Assets/Resources/build_info.txt for the duration of the build and
+        // removes it again, so the working tree is left as it was.
+        using (BuildInfoStamp.Write())
         {
-            scenes = new[] { ScenePath },
-            locationPathName = output,
-            target = BuildTarget.Android,
-            targetGroup = BuildTargetGroup.Android,
-            options = options,
-        });
+            report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = output,
+                target = BuildTarget.Android,
+                targetGroup = BuildTargetGroup.Android,
+                options = options,
+                extraScriptingDefines = extraDefines.Count > 0 ? extraDefines.ToArray() : null,
+            });
+        }
 
         var summary = report.summary;
         if (summary.result != BuildResult.Succeeded)

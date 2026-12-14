@@ -2,7 +2,7 @@ using UnityEngine;
 
 /// <summary>
 /// The IMU stillness decision, extracted from <see cref="StillnessDetector"/> so
-/// it can be driven offline (tests, Assets/Editor/ArSim) without a phone.
+/// it can be driven offline (unit tests) without a phone.
 ///
 /// EMA-smooths the raw gyro/linear-accel magnitudes, then applies slow-entry /
 /// fast-exit hysteresis: an instantaneous reading above threshold ×
@@ -18,7 +18,7 @@ using UnityEngine;
 internal sealed class StillnessCore
 {
     /// <summary>The five tunables, mirrored by value from the MonoBehaviour's
-    /// public fields each frame so live tuning-panel edits take effect at once.</summary>
+    /// public fields each frame so live Inspector edits take effect at once.</summary>
     internal struct Settings
     {
         public float gyroStillThreshold;
@@ -43,7 +43,7 @@ internal sealed class StillnessCore
     /// <summary>True while the IMU says the device is not translating/rotating.</summary>
     public bool IsStill { get; private set; }
 
-    /// <summary>Smoothed values, exposed for the on-screen tuning/debug UI.</summary>
+    /// <summary>Smoothed values, exposed for logging while tuning the thresholds.</summary>
     public float SmoothedGyro { get; private set; }
     public float SmoothedAccel { get; private set; }
 
@@ -71,17 +71,13 @@ internal sealed class StillnessCore
     /// <returns><see cref="IsStill"/> after this step.</returns>
     public bool Step(float dt, float gyroMag, float accelMag, bool hasAccelSensor)
     {
-        // ─── dt-DEPENDENT EMA — PRESERVED DELIBERATELY ────────────────────────
-        // Mathf.Lerp(previous, raw, emaAlpha) applies the same weight per FRAME
-        // regardless of how long the frame was, so the effective time constant
-        // scales with frame rate: identical motion smooths ~2× faster at 60 fps
-        // than at 30 fps, and every threshold tuned on a 30 fps device is wrong
-        // on a 60 fps one. The shipped app pins targetFrameRate to 30 on the AR
-        // route, which is why nobody has noticed.
-        // This is a KNOWN DEFECT, kept bit-exact so the extraction is provably
-        // behaviour-preserving. Fixing it (alpha = 1 - exp(-dt/tau)) is a
-        // deliberate, separately-measured change — Assets/Editor/ArSim runs one
-        // scenario at 60 Hz specifically to expose it. Do not "clean this up".
+        // Per-FRAME EMA, deliberately: Mathf.Lerp(previous, raw, emaAlpha) applies
+        // the same weight regardless of how long the frame was, so the effective
+        // time constant is frame-rate dependent (identical motion smooths ~2×
+        // faster at 60 fps than at 30 fps). The AR route pins 30 fps via
+        // ScreenManager, and the thresholds are tuned for that rate. Changing this
+        // (alpha = 1 - exp(-dt/tau)) changes shipped behaviour and needs re-tuning
+        // on a device — do not "clean it up".
         SmoothedGyro  = Mathf.Lerp(SmoothedGyro, gyroMag, Config.emaAlpha);
         SmoothedAccel = Mathf.Lerp(SmoothedAccel, accelMag, Config.emaAlpha);
 

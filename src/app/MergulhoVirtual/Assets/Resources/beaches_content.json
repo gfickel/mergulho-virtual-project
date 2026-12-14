@@ -28,12 +28,12 @@
       ],
       "species": [
         {
-          "key": "hammerhead",
+          "key": "lemon_shark",
           "tag": "",
           "behaviour": ""
         },
         {
-          "key": "reef_shark",
+          "key": "tiger_shark",
           "tag": "",
           "behaviour": ""
         }
@@ -51,7 +51,7 @@
       ],
       "_sources": {
         "advisories": "places.json > description",
-        "species": "MainScene.unity > Beach Shark Spawner > Beaches"
+        "species": "Garla et al. 2022 (Rev. Biol. Trop.): 19 registros subaquáticos de tubarão-limão (9 adultos, 10 jovens). Martins et al. (anais do EBI, telemetria acústica de tubarão-tigre): Sancho, Cacimba do Padre e Baía dos Golfinhos têm as conexões de movimento mais fortes entre 5 tigres marcados."
       }
     },
     {
@@ -70,7 +70,12 @@
       ],
       "species": [
         {
-          "key": "tiger_shark",
+          "key": "reef_shark",
+          "tag": "",
+          "behaviour": ""
+        },
+        {
+          "key": "nurse_shark",
           "tag": "",
           "behaviour": ""
         }
@@ -82,17 +87,197 @@
         "sightingPeak",
         "lifeguardHours",
         "tips",
+        "species (confirmar: inferência)",
         "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
         "idealTide": "places.json > description",
         "advisories": "places.json > description",
-        "species": "MainScene.unity > Beach Shark Spawner > Beaches"
+        "species": "INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: a Laje Dois Irmãos, logo em frente, abriga jovens de bico-fino o ano todo e foi um dos principais pontos de captura de tubarão-lixa (Garla, tese UNESP 2003)."
       }
     },
     {
       "name": "Praia da Cacimba do Padre",
+      "riskLevel": "",
+      "environmentTags": [],
+      "bestSeason": "",
+      "idealTide": "",
+      "sightingPeak": "",
+      "lifeguardHours": "",
+      "advisories": [],
+      "species": [
+        {
+          "key": "lemon_shark",
+          "tag": "",
+          "behaviour": ""
+        },
+        {
+          "key": "nurse_shark",
+          "tag": "",
+          "behaviour": ""
+        },
+        {
+          "key": "tiger_shark",
+          "tag": "",
+          "behaviour": ""
+        }
+      ],
+      "tips": [],
+      "_todo": [
+        "riskLevel",
+        "environmentTags",
+        "bestSeason",
+        "idealTide",
+        "sightingPeak",
+        "lifeguardHours",
+        "advisories",
+        "tips",
+        "species[].behaviour"
+      ],
+      "_sources": {
+        "species": "Imprensa 2020–2026: grupos de tubarão-limão caçando sardinhas e dois tubarões-lixa se alimentando junto à areia. Martins et al. (anais do EBI, telemetria acústica de tubarão-tigre): mesma conexão de movimento do Sancho."
+      }
+    },
+    {
+      "name": "Praia da Quixaba",
+      "riskLevel": "",
+      "environmentTags": [
+        "Mar de dentro"
+      ],
+      "bestSeason": "",
+      "idealTide": "",
+      "sightingPeak": "",
+      "lifeguardHours": "",
+      "advisories": [],
+      "species": [
+        {
+          "key": "lemon_shark",
+          "tag": "",
+          "behaviour": ""
+        }
+      ],
+      "tips": [],
+      "_todo": [
+        "riskLevel",
+        "bestSeason",
+        "idealTide",
+        "sightingPeak",
+        "lifeguardHours",
+        "advisories",
+        "tips",
+        "species (confirmar: inferência)",
+        "species[].behaviour"
+      ],
+      "_sources": {
+        "environmentTags": "places.json > description",
+        "species": "INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: fica entre a Cacimba do Padre e o Bode, dois pontos de alimentação do tubarão-limão."
+      }
+    },
+    {
+      "name": "Praia do Bode",
+      "riskLevel": "",
+      "environmentTags": [
+        "Mar de dentro",
+        "Piscina natural"
+      ],
+      "bestSeason": "",
+      "idealTide": "baixa",
+      "sightingPeak": "",
+      "lifeguardHours": "",
+      "advisories": [],
+      "species": [
+        {
+          "key": "lemon_shark",
+          "tag": "",
+          "behaviour": ""
+        }
+      ],
+      "tips": [],
+      "_todo": [
+        "riskLevel",
+        "bestSeason",
+        "sightingPeak",
+        "lifeguardHours",
+        "advisories",
+        "tips",
+        "species[].behaviour"
+      ],
+      "_sources": {
+        "environmentTags": "places.json > description",
+        "idealTide": "places.json > description",
+        "species": "ISRA Noronha (sharkrayareas.org): tubarões-limão caçando sardinhas a cerca de 5 m nos arredores da Praia do Bode."
+      }
+    },
+    {
+      "name": "Praia do Americano",
+      "riskLevel": "",
+      "environmentTags": [],
+      "bestSeason": "",
+      "idealTide": "baixa",
+      "sightingPeak": "",
+      "lifeguardHours": "",
+      "advisories": [],
+      "species": [
+        {
+          "key": "lemon_shark",
+          "tag": "",
+          "behaviour": ""
+        }
+      ],
+      "tips": [],
+      "_todo": [
+        "riskLevel",
+        "environmentTags",
+        "bestSeason",
+        "sightingPeak",
+        "lifeguardHours",
+        "advisories",
+        "tips",
+        "species[].behaviour"
+      ],
+      "_sources": {
+        "idealTide": "places.json > description",
+        "species": "Garla et al. 2022 (Rev. Biol. Trop.): 3 tubarões-limão (2 adultos, 1 jovem) em perseguição de corte, 2019."
+      }
+    },
+    {
+      "name": "Boldró Beach",
+      "riskLevel": "",
+      "environmentTags": [
+        "Ambiente recifal"
+      ],
+      "bestSeason": "",
+      "idealTide": "",
+      "sightingPeak": "",
+      "lifeguardHours": "",
+      "advisories": [],
+      "species": [
+        {
+          "key": "lemon_shark",
+          "tag": "",
+          "behaviour": ""
+        }
+      ],
+      "tips": [],
+      "_todo": [
+        "riskLevel",
+        "bestSeason",
+        "idealTide",
+        "sightingPeak",
+        "lifeguardHours",
+        "advisories",
+        "tips",
+        "species (confirmar: inferência)",
+        "species[].behaviour"
+      ],
+      "_sources": {
+        "environmentTags": "places.json > description",
+        "species": "INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: fica entre o Bode e a Conceição, dois pontos de alimentação do tubarão-limão."
+      }
+    },
+    {
+      "name": "Praia da Conceição",
       "riskLevel": "",
       "environmentTags": [],
       "bestSeason": "",
@@ -125,139 +310,8 @@
         "species[].behaviour"
       ],
       "_sources": {
-        "species": "MainScene.unity > Beach Shark Spawner > Beaches"
+        "species": "ISRA Noronha (sharkrayareas.org): 136 eventos de caça do tubarão-limão (2008–2009; o artigo original chama o ponto de Biboca). Relatório Darwin200 2025: 1 tubarão-lixa e 3 limões se alimentando."
       }
-    },
-    {
-      "name": "Praia da Quixaba",
-      "riskLevel": "",
-      "environmentTags": [
-        "Mar de dentro"
-      ],
-      "bestSeason": "",
-      "idealTide": "",
-      "sightingPeak": "",
-      "lifeguardHours": "",
-      "advisories": [],
-      "species": [],
-      "tips": [],
-      "_todo": [
-        "riskLevel",
-        "bestSeason",
-        "idealTide",
-        "sightingPeak",
-        "lifeguardHours",
-        "advisories",
-        "species",
-        "tips"
-      ],
-      "_sources": {
-        "environmentTags": "places.json > description"
-      }
-    },
-    {
-      "name": "Praia do Bode",
-      "riskLevel": "",
-      "environmentTags": [
-        "Mar de dentro",
-        "Piscina natural"
-      ],
-      "bestSeason": "",
-      "idealTide": "baixa",
-      "sightingPeak": "",
-      "lifeguardHours": "",
-      "advisories": [],
-      "species": [],
-      "tips": [],
-      "_todo": [
-        "riskLevel",
-        "bestSeason",
-        "sightingPeak",
-        "lifeguardHours",
-        "advisories",
-        "species",
-        "tips"
-      ],
-      "_sources": {
-        "environmentTags": "places.json > description",
-        "idealTide": "places.json > description"
-      }
-    },
-    {
-      "name": "Praia do Americano",
-      "riskLevel": "",
-      "environmentTags": [],
-      "bestSeason": "",
-      "idealTide": "baixa",
-      "sightingPeak": "",
-      "lifeguardHours": "",
-      "advisories": [],
-      "species": [],
-      "tips": [],
-      "_todo": [
-        "riskLevel",
-        "environmentTags",
-        "bestSeason",
-        "sightingPeak",
-        "lifeguardHours",
-        "advisories",
-        "species",
-        "tips"
-      ],
-      "_sources": {
-        "idealTide": "places.json > description"
-      }
-    },
-    {
-      "name": "Boldró Beach",
-      "riskLevel": "",
-      "environmentTags": [
-        "Ambiente recifal"
-      ],
-      "bestSeason": "",
-      "idealTide": "",
-      "sightingPeak": "",
-      "lifeguardHours": "",
-      "advisories": [],
-      "species": [],
-      "tips": [],
-      "_todo": [
-        "riskLevel",
-        "bestSeason",
-        "idealTide",
-        "sightingPeak",
-        "lifeguardHours",
-        "advisories",
-        "species",
-        "tips"
-      ],
-      "_sources": {
-        "environmentTags": "places.json > description"
-      }
-    },
-    {
-      "name": "Praia da Conceição",
-      "riskLevel": "",
-      "environmentTags": [],
-      "bestSeason": "",
-      "idealTide": "",
-      "sightingPeak": "",
-      "lifeguardHours": "",
-      "advisories": [],
-      "species": [],
-      "tips": [],
-      "_todo": [
-        "riskLevel",
-        "environmentTags",
-        "bestSeason",
-        "idealTide",
-        "sightingPeak",
-        "lifeguardHours",
-        "advisories",
-        "species",
-        "tips"
-      ],
-      "_sources": {}
     },
     {
       "name": "Praia do Meio",
@@ -268,7 +322,18 @@
       "sightingPeak": "",
       "lifeguardHours": "",
       "advisories": [],
-      "species": [],
+      "species": [
+        {
+          "key": "lemon_shark",
+          "tag": "",
+          "behaviour": ""
+        },
+        {
+          "key": "nurse_shark",
+          "tag": "",
+          "behaviour": ""
+        }
+      ],
       "tips": [],
       "_todo": [
         "riskLevel",
@@ -278,10 +343,12 @@
         "sightingPeak",
         "lifeguardHours",
         "advisories",
-        "species",
-        "tips"
+        "tips",
+        "species[].behaviour"
       ],
-      "_sources": {}
+      "_sources": {
+        "species": "Garla et al. 2022 (Rev. Biol. Trop.): 9 registros de limões jovens (2006). Garla, tese UNESP 2003: neonatos de tubarão-lixa no Morro de Fora, entre o Meio e a Conceição."
+      }
     },
     {
       "name": "Praia do Cachorro",
@@ -294,7 +361,13 @@
       "sightingPeak": "",
       "lifeguardHours": "",
       "advisories": [],
-      "species": [],
+      "species": [
+        {
+          "key": "lemon_shark",
+          "tag": "",
+          "behaviour": ""
+        }
+      ],
       "tips": [],
       "_todo": [
         "riskLevel",
@@ -302,12 +375,14 @@
         "sightingPeak",
         "lifeguardHours",
         "advisories",
-        "species",
-        "tips"
+        "tips",
+        "species (confirmar: inferência)",
+        "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
-        "idealTide": "places.json > description"
+        "idealTide": "places.json > description",
+        "species": "INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: a vizinha Biboca tem 25 registros de limões jovens (Garla et al. 2022 (Rev. Biol. Trop.))."
       }
     },
     {
@@ -319,7 +394,18 @@
       "sightingPeak": "",
       "lifeguardHours": "",
       "advisories": [],
-      "species": [],
+      "species": [
+        {
+          "key": "lemon_shark",
+          "tag": "",
+          "behaviour": ""
+        },
+        {
+          "key": "nurse_shark",
+          "tag": "",
+          "behaviour": ""
+        }
+      ],
       "tips": [],
       "_todo": [
         "riskLevel",
@@ -329,10 +415,12 @@
         "sightingPeak",
         "lifeguardHours",
         "advisories",
-        "species",
-        "tips"
+        "tips",
+        "species[].behaviour"
       ],
-      "_sources": {}
+      "_sources": {
+        "species": "ISRA Noronha (sharkrayareas.org) e Garla, tese UNESP 2003: neonatos de tubarão-limão no porto (nov–abr); neonatos de tubarão-lixa junto à Anpesca."
+      }
     },
     {
       "name": "Sharks Cove",
@@ -345,7 +433,18 @@
       "sightingPeak": "",
       "lifeguardHours": "",
       "advisories": [],
-      "species": [],
+      "species": [
+        {
+          "key": "nurse_shark",
+          "tag": "",
+          "behaviour": ""
+        },
+        {
+          "key": "lemon_shark",
+          "tag": "",
+          "behaviour": ""
+        }
+      ],
       "tips": [],
       "_todo": [
         "riskLevel",
@@ -354,11 +453,12 @@
         "sightingPeak",
         "lifeguardHours",
         "advisories",
-        "species",
-        "tips"
+        "tips",
+        "species[].behaviour"
       ],
       "_sources": {
-        "environmentTags": "places.json > description"
+        "environmentTags": "places.json > description",
+        "species": "Afonso et al. 2016 (Neotrop. Ichthyol.): agregação de 10–14 fêmeas de tubarão-lixa e acasalamento (abr–ago 2015). Tubarões-limão registrados no Alagado dos Tubarões (imprensa, 2026)."
       }
     },
     {
@@ -374,7 +474,23 @@
       "advisories": [
         "A descida é proibida — apenas a observação do alto é permitida."
       ],
-      "species": [],
+      "species": [
+        {
+          "key": "lemon_shark",
+          "tag": "",
+          "behaviour": ""
+        },
+        {
+          "key": "nurse_shark",
+          "tag": "",
+          "behaviour": ""
+        },
+        {
+          "key": "reef_shark",
+          "tag": "",
+          "behaviour": ""
+        }
+      ],
       "tips": [],
       "_todo": [
         "riskLevel",
@@ -382,12 +498,13 @@
         "idealTide",
         "sightingPeak",
         "lifeguardHours",
-        "species",
-        "tips"
+        "tips",
+        "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
-        "advisories": "places.json > description"
+        "advisories": "places.json > description",
+        "species": "Garla et al. 2022 (Rev. Biol. Trop.): 232 registros de tubarão-limão em 122 mergulhos (agregação de adultos e acasalamento). Garla, tese UNESP 2003: principal ponto de captura de tubarão-lixa; fêmea de bico-fino detectada na lagoa em 35% dos dias."
       }
     },
     {
@@ -404,7 +521,18 @@
         "O acesso é por trilha de alta dificuldade, com guia credenciado obrigatório (cerca de 3,5 horas só de ida).",
         "O uso de protetor solar é proibido antes do banho."
       ],
-      "species": [],
+      "species": [
+        {
+          "key": "lemon_shark",
+          "tag": "",
+          "behaviour": ""
+        },
+        {
+          "key": "reef_shark",
+          "tag": "",
+          "behaviour": ""
+        }
+      ],
       "tips": [],
       "_todo": [
         "riskLevel",
@@ -412,12 +540,13 @@
         "idealTide",
         "sightingPeak",
         "lifeguardHours",
-        "species",
-        "tips"
+        "tips",
+        "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
-        "advisories": "places.json > description"
+        "advisories": "places.json > description",
+        "species": "Garla, tese UNESP 2003 e Garla et al. 2022 (Rev. Biol. Trop.): até 11 neonatos de tubarão-limão por dia nas piscinas de maré; neonatos de bico-fino capturados no trecho Pontinha–Porto, que inclui a Caieira."
       }
     },
     {
@@ -436,7 +565,13 @@
         "O acesso é por trilha guiada com horário marcado e o banho dura 30 minutos.",
         "O uso de dermocosméticos como protetor solar é proibido."
       ],
-      "species": [],
+      "species": [
+        {
+          "key": "lemon_shark",
+          "tag": "",
+          "behaviour": ""
+        }
+      ],
       "tips": [],
       "_todo": [
         "riskLevel",
@@ -444,12 +579,14 @@
         "idealTide",
         "sightingPeak",
         "lifeguardHours",
-        "species",
-        "tips"
+        "tips",
+        "species (confirmar: inferência)",
+        "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
-        "advisories": "places.json > description"
+        "advisories": "places.json > description",
+        "species": "INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: mesmo ambiente de piscina de maré, ao lado do trecho Caieira–Pontinha onde há neonatos de tubarão-limão."
       }
     },
     {
@@ -467,7 +604,23 @@
         "O snorkeling é permitido apenas nas raias delimitadas.",
         "É proibido pisar nos recifes ou tocar a fauna."
       ],
-      "species": [],
+      "species": [
+        {
+          "key": "lemon_shark",
+          "tag": "",
+          "behaviour": ""
+        },
+        {
+          "key": "nurse_shark",
+          "tag": "",
+          "behaviour": ""
+        },
+        {
+          "key": "tiger_shark",
+          "tag": "",
+          "behaviour": ""
+        }
+      ],
       "tips": [],
       "_todo": [
         "riskLevel",
@@ -475,12 +628,13 @@
         "idealTide",
         "sightingPeak",
         "lifeguardHours",
-        "species",
-        "tips"
+        "tips",
+        "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
-        "advisories": "places.json > description"
+        "advisories": "places.json > description",
+        "species": "ISRA Noronha (sharkrayareas.org): berçário e área de alimentação do tubarão-limão. Afonso et al. 2016 (Neotrop. Ichthyol.): 12 acasalamentos de tubarão-lixa (2015). Tubarão-tigre: incidentes de 2015 e 2022 e detecções por telemetria acústica."
       }
     },
     {
@@ -496,7 +650,18 @@
       "advisories": [
         "Não é permitido caminhar sobre os recifes nem nadar fora das áreas indicadas."
       ],
-      "species": [],
+      "species": [
+        {
+          "key": "lemon_shark",
+          "tag": "",
+          "behaviour": ""
+        },
+        {
+          "key": "tiger_shark",
+          "tag": "",
+          "behaviour": ""
+        }
+      ],
       "tips": [],
       "_todo": [
         "riskLevel",
@@ -504,12 +669,13 @@
         "idealTide",
         "sightingPeak",
         "lifeguardHours",
-        "species",
-        "tips"
+        "tips",
+        "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
-        "advisories": "places.json > description"
+        "advisories": "places.json > description",
+        "species": "ISRA Noronha (sharkrayareas.org): neonatos de tubarão-limão (nov–abr). Imprensa, dez 2025: receptor acústico com mais detecções de tubarão-tigre do que o Sueste."
       }
     }
   ]

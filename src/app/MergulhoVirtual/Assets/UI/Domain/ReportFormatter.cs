@@ -104,9 +104,32 @@ namespace MergulhoVirtual.UI
             return string.Format(CultureInfo.InvariantCulture, "{0:0.#} MB", mb);
         }
 
-        /// <summary>"A foto tem 24 MB. O limite é 20 MB." — says both numbers, so
-        /// the user knows how much smaller it has to be.</summary>
+        /// <summary>
+        /// "A foto tem 24 MB. O limite é 20 MB." — says both numbers, so the user
+        /// knows how much smaller it has to be.
+        ///
+        /// <para><b>The photo's size is rounded UP to one decimal</b>, not to
+        /// nearest like <see cref="Megabytes"/>. This message is only ever shown
+        /// for a photo over the limit, and round-to-nearest turned a 20.03 MB file
+        /// into "A foto tem 20 MB. O limite é 20 MB." — a sentence that contradicts
+        /// itself. Rounded up, anything over a whole-megabyte limit reads at least
+        /// a tenth above it ("20.1 MB"). The limit keeps the general formatting: it
+        /// is the design's own round number.</para>
+        /// </summary>
         public static string PhotoTooLarge(long sizeBytes, long limitBytes) =>
-            $"A foto tem {Megabytes(sizeBytes)}. O limite é {Megabytes(limitBytes)}.";
+            $"A foto tem {MegabytesRoundedUp(sizeBytes)}. O limite é {Megabytes(limitBytes)}.";
+
+        /// <summary>
+        /// <see cref="Megabytes"/>, but with the tenth rounded up instead of to
+        /// nearest. Exact, not approximately so: a byte count divided by 2^20 and
+        /// multiplied by 10 is representable in a double without error for any real
+        /// file size, so a size that IS a whole number of tenths is not pushed up to
+        /// the next one by floating-point noise.
+        /// </summary>
+        static string MegabytesRoundedUp(long bytes)
+        {
+            double tenths = Math.Ceiling(bytes * 10d / (1024d * 1024d));
+            return string.Format(CultureInfo.InvariantCulture, "{0:0.#} MB", tenths / 10d);
+        }
     }
 }

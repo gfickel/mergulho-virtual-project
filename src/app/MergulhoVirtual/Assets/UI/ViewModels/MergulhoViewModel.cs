@@ -8,7 +8,11 @@ namespace MergulhoVirtual.UI
     /// frame Tela 8 (31:3979). Plain C#, no UnityEngine, same contract as every
     /// other ViewModel here.
     ///
-    /// <para><b>It owns exactly one thing: which species' card is open.</b> The
+    /// <para><b>It owns exactly one thing: which species' card is open.</b> (The
+    /// view-mode toggle further down is not state of its own — it is read from
+    /// and written to <see cref="IArViewMode"/> every time. The "call the
+    /// animals" action below it holds no state either: it is one call forwarded
+    /// to <see cref="IArAnimalCall"/>.) The
     /// beach pill on the same top bar is <see cref="PraiasViewModel"/>'s — the
     /// screen borrows it the way <see cref="PraiaDetalheScreen"/> does, because
     /// picking a beach there IS setting the GPS override, and a second notion of
@@ -34,27 +38,39 @@ namespace MergulhoVirtual.UI
 
         readonly ISpeciesCatalog catalog;
         readonly IArSelection selection;
+        readonly IArViewMode viewMode;
+        readonly IArAnimalCall animalCall;
         IReadOnlyList<SpeciesSpecRow> specRows = NoSpecRows;
         bool listening;
         bool disposed;
 
-        /// <summary>Raised when the open species changed (including to none).</summary>
+        /// <summary>Raised when the open species changed (including to none), or
+        /// when the AR view mode changed.</summary>
         public event Action Changed;
 
         /// <summary>The species whose card is open, or null when none is.</summary>
         public SpeciesInfo SelectedSpecies { get; private set; }
 
-        public MergulhoViewModel(ISpeciesCatalog catalog, IArSelection selection)
+        /// <param name="viewMode">Optional. With none, the HUD offers no
+        /// view-mode toggle (<see cref="HasViewModeToggle"/> is false).</param>
+        /// <param name="animalCall">Optional. With none, the HUD offers no
+        /// "call the animals" chip (<see cref="HasCallButton"/> is false).</param>
+        public MergulhoViewModel(ISpeciesCatalog catalog, IArSelection selection,
+            IArViewMode viewMode = null, IArAnimalCall animalCall = null)
         {
             this.catalog = catalog;
             this.selection = selection;
+            this.viewMode = viewMode;
+            this.animalCall = animalCall;
             if (this.selection != null) this.selection.SpeciesSelected += OnSpeciesSelected;
+            if (this.viewMode != null) this.viewMode.Changed += OnViewModeChanged;
         }
 
         public void Dispose()
         {
             if (disposed) return;
             disposed = true;
+            if (viewMode != null) viewMode.Changed -= OnViewModeChanged;
             if (selection == null) return;
             selection.SpeciesSelected -= OnSpeciesSelected;
             if (listening) selection.SetListening(false);
@@ -128,5 +144,67 @@ namespace MergulhoVirtual.UI
         public bool HasSpecRows => specRows.Count > 0;
 
         public string CloseLabel => SpeciesCardFormatter.CloseLabel;
+
+        // ---- AR view mode (all copy through ArViewModeFormatter) -------------
+
+        /// <summary>
+        /// False when no <see cref="IArViewMode"/> was supplied. The screen then
+        /// hides the toggle: a control that cannot change anything is worse than
+        /// no control.
+        /// </summary>
+        public bool HasViewModeToggle => viewMode != null;
+
+        /// <summary>
+        /// True while the user can walk around the animals. Always read from the
+        /// service, never cached, so it cannot disagree with the AR side.
+        /// </summary>
+        public bool FreeWalk => viewMode != null && viewMode.FreeWalk;
+
+        /// <summary>
+        /// Asks the AR side for a mode. <see cref="Changed"/> is raised by the
+        /// service's own change event, not here — so a request that changes
+        /// nothing raises nothing, and a change made elsewhere still repaints.
+        /// </summary>
+        public void SetFreeWalk(bool value)
+        {
+            if (viewMode == null || viewMode.FreeWalk == value) return;
+            viewMode.SetFreeWalk(value);
+        }
+
+        /// <summary>Flips the mode (the chip's tap).</summary>
+        public void ToggleFreeWalk() => SetFreeWalk(!FreeWalk);
+
+        void OnViewModeChanged() => Changed?.Invoke();
+
+        public string ViewModeLabel => ArViewModeFormatter.ToggleLabel;
+
+        /// <summary>One line explaining the mode now in effect — what the screen
+        /// shows right after the user switches.</summary>
+        public string ViewModeMessage => ArViewModeFormatter.ModeMessage(FreeWalk);
+
+        // ---- Calling the animals (all copy through ArAnimalCallFormatter) ----
+
+        /// <summary>
+        /// False when no <see cref="IArAnimalCall"/> was supplied. The screen then
+        /// hides the chip, for the same reason it hides the view-mode toggle.
+        /// </summary>
+        public bool HasCallButton => animalCall != null;
+
+        public string CallLabel => ArAnimalCallFormatter.CallLabel;
+
+        /// <summary>
+        /// Asks the AR side to bring the animals in front of the user (the chip's
+        /// tap). Returns the service's answer — true when at least one animal is
+        /// on its way — and false with no service.
+        ///
+        /// <para>It raises no <see cref="Changed"/>: nothing this ViewModel
+        /// renders moved. In particular an open species card stays open — the
+        /// animal it describes is still there, only nearer.</para>
+        /// </summary>
+        public bool CallAnimals() => animalCall != null && animalCall.CallAnimals();
+
+        /// <summary>One line answering a tap on the chip — what the screen shows
+        /// right after <see cref="CallAnimals"/>, given what it returned.</summary>
+        public string CallMessage(bool called) => ArAnimalCallFormatter.CallMessage(called);
     }
 }

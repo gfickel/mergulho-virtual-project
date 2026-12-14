@@ -2,6 +2,7 @@ using System;
 using MergulhoVirtual.UI;
 using MergulhoVirtual.UI.Navigation;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.Serialization;
 using UnityEngine.UIElements;
 
@@ -77,8 +78,15 @@ public class AppUiHost : MonoBehaviour
     UiServiceAdapters.ActiveBeachAdapter activeBeachAdapter;
     UiServiceAdapters.SightingReportsAdapter sightingReportsAdapter;
     UiServiceAdapters.ArSelectionAdapter arSelectionAdapter;
+    UiServiceAdapters.ArViewModeAdapter arViewModeAdapter;
     UiServiceAdapters.SpeciesModelViewerAdapter modelViewerAdapter;
     UiServiceAdapters.VideoPlaybackAdapter videoPlaybackAdapter;
+    // Tester builds only — every one of these stays null in a build that does
+    // not record field diagnostics (see EnsureDiagnostics).
+    UiServiceAdapters.DiagnosticsAdapter diagnosticsAdapter;
+    DiagnosticsReportViewModel diagnosticsViewModel;
+    DiagnosticsReportOverlay diagnosticsOverlay;
+    StyleSheet diagnosticsStyles;
     MdRouter router;
     float freshnessTimer;
 
@@ -121,11 +129,19 @@ public class AppUiHost : MonoBehaviour
 
         conditionsAdapter = new UiServiceAdapters.ConditionsServiceAdapter(conditionsService);
         tideAdapter = new UiServiceAdapters.TideServiceAdapter(tideService);
+        // Every ViewModel that renders a TIDE time gets NoronhaTime.FromUtc instead
+        // of its default device-zone converter: a tide table is island-local by
+        // nature, and a phone still on Brasília time showed each one an hour early.
+        // Passed by name because the three constructors order their optional
+        // parameters differently. Reportar and the diagnostics overlay keep the
+        // default on purpose — "Hoje, 9:32" for the user's own action IS the
+        // phone's clock.
         beachesViewModel = new BeachesViewModel(
             new UiServiceAdapters.BeachCatalogAdapter(),
             conditionsAdapter,
             tideAdapter,
-            new UiServiceAdapters.BeachOverrideAdapter(gpsHandler));
+            new UiServiceAdapters.BeachOverrideAdapter(gpsHandler),
+            toLocalTime: NoronhaTime.FromUtc);
         // Shares the two service adapters with Beaches — both screens render the
         // same five condition rows, so a second subscription would be a second
         // copy of the same snapshot, not a second source.
@@ -135,7 +151,8 @@ public class AppUiHost : MonoBehaviour
             new UiServiceAdapters.OnboardingStateAdapter(),
             // Decides whether a failed conditions load is reported as offline or as
             // a generic error. Stateless poll — no subscription, nothing to dispose.
-            new UiServiceAdapters.ConnectivityAdapter());
+            new UiServiceAdapters.ConnectivityAdapter(),
+            toLocalTime: NoronhaTime.FromUtc);
         // Praia detalhe (Slice 2). Its own dependencies are the hand-authored
         // content file and the species catalog, which no other screen reads; it
         // shares the tide adapter for the live "Maré Ideal" caption.
@@ -143,7 +160,8 @@ public class AppUiHost : MonoBehaviour
             new UiServiceAdapters.BeachCatalogAdapter(),
             new UiServiceAdapters.BeachContentAdapter(),
             new UiServiceAdapters.SpeciesCatalogAdapter(),
-            tideAdapter);
+            tideAdapter,
+            toLocalTime: NoronhaTime.FromUtc);
         // The Praias slice: keeps the detail ViewModel on the beach GPS (or the
         // manual override) reports, and owns the selector both Praias screens
         // open. It borrows BeachesViewModel for the override choices — the list
@@ -169,9 +187,25 @@ public class AppUiHost : MonoBehaviour
         // picking a beach there IS setting the GPS override, so the AR spawner and
         // the HUD can never disagree about where the user is.
         arSelectionAdapter = new UiServiceAdapters.ArSelectionAdapter(arSelection);
+        // The HUD's "Andar livre" chip. The controller is looked up rather than
+        // serialized, so the feature needs no scene wiring (the same lazy-resolve
+        // BeachSharkSpawner uses for its optional references). It sits on the
+        // ARStabilization root; its Mode is safe to read before its own Awake.
+        // With no controller in the scene the ViewModel gets NO view mode at all,
+        // so the HUD hides the chip instead of showing one that cannot work.
+        var arViewModeController = FindFirstObjectByType<ArViewModeController>();
+        arViewModeAdapter = new UiServiceAdapters.ArViewModeAdapter(arViewModeController);
+        // The HUD's "Chamar tubarões" chip, same pattern: the spawner (the
+        // `Beach Shark Spawner` root) is looked up, not serialized, and with none
+        // in the scene the ViewModel gets NO call service, so the HUD hides the
+        // chip. The adapter holds no subscription, so it needs no field and no
+        // Dispose.
+        var beachSharkSpawner = FindFirstObjectByType<BeachSharkSpawner>();
         mergulhoViewModel = new MergulhoViewModel(
             new UiServiceAdapters.SpeciesCatalogAdapter(),
-            arSelectionAdapter);
+            arSelectionAdapter,
+            arViewModeController != null ? arViewModeAdapter : null,
+            beachSharkSpawner != null ? new UiServiceAdapters.ArAnimalCallAdapter(beachSharkSpawner) : null);
         // Espécie (Decision D1) — the species sub-screen that gives the 3D viewer and
         // the inline videos a home now that the Animais tab is gone. The two media
         // adapters are built here with everything else so they outlive every shell
@@ -193,6 +227,38 @@ public class AppUiHost : MonoBehaviour
         articleCatalogAdapter = new UiServiceAdapters.ArticleCatalogAdapter();
         articlesViewModel = new ArticlesViewModel(articleCatalogAdapter);
         articleViewModel = new ArticleViewModel(articleCatalogAdapter);
+        EnsureDiagnostics();
+    }
+
+    /// <summary>
+    /// The tester-build "Reportar problema" button (see CLAUDE.md, "Field
+    /// diagnostics (tester builds)" → Tester UI). <b>Built only while
+    /// <see cref="Diag.IsRecording"/> is true</b>: in a Play Store build nothing
+    /// below runs, no adapter subscribes to anything, no stylesheet is loaded and
+    /// the visual tree gets no extra element.
+    ///
+    /// <para>The recorder spawns itself before the first scene loads, so it is
+    /// already running by this object's <c>Awake</c>. The method is nonetheless
+    /// idempotent and called again from <c>OnEnable</c>: a recorder that came up
+    /// late would otherwise leave a tester build with no way to file a report,
+    /// and that failure is silent.</para>
+    ///
+    /// <para>Its stylesheet comes from <c>Resources</c> rather than from the
+    /// serialized <see cref="screenStyles"/> list on purpose — that list lives in
+    /// MainScene, and a tester-only layer must not need the scene rewired.</para>
+    /// </summary>
+    void EnsureDiagnostics()
+    {
+        if (diagnosticsViewModel != null || !Diag.IsRecording) return;
+
+        diagnosticsAdapter = new UiServiceAdapters.DiagnosticsAdapter();
+        diagnosticsViewModel = new DiagnosticsReportViewModel(diagnosticsAdapter);
+        diagnosticsStyles = Resources.Load<StyleSheet>(DiagnosticsReportOverlay.StyleSheetResource);
+        if (diagnosticsStyles == null)
+        {
+            Debug.LogWarning("[AppUiHost] Resources/" + DiagnosticsReportOverlay.StyleSheetResource +
+                             ".uss not found — the tester report button will be unstyled.");
+        }
     }
 
     void OnEnable()
@@ -219,6 +285,23 @@ public class AppUiHost : MonoBehaviour
         router.RouteChanged += OnRouteChanged;
         root.Add(router);
 
+        // Tester builds only: the "Reportar problema" button, above every screen
+        // AND the navigation bar. It goes INSIDE the router, as an absolutely
+        // positioned child after the bar, rather than on the panel root — the
+        // router is the device frame in the Windows review build, and a child of
+        // the root would land on the bezel there. Out of flex flow and
+        // hit-transparent except for the button itself, so the shell's layout and
+        // every tap target under it are untouched.
+        EnsureDiagnostics();
+        diagnosticsOverlay = null;
+        if (diagnosticsViewModel != null && diagnosticsViewModel.IsAvailable)
+        {
+            if (diagnosticsStyles != null && !root.styleSheets.Contains(diagnosticsStyles))
+                root.styleSheets.Add(diagnosticsStyles);
+            diagnosticsOverlay = new DiagnosticsReportOverlay(diagnosticsViewModel);
+            router.Add(diagnosticsOverlay);
+        }
+
         // Windows review build only — a no-op on Android and in the editor. Must
         // run here rather than in Awake: UIDocument tears the tree down on
         // deactivate, so `root` and `router` are both freshly built above and a
@@ -235,6 +318,9 @@ public class AppUiHost : MonoBehaviour
     {
         if (router != null) router.RouteChanged -= OnRouteChanged;
         router = null;
+        // Detaching it (root.Clear below) is what cancels a report left open and
+        // drops its ViewModel subscriptions; the ViewModel itself survives.
+        diagnosticsOverlay = null;
 
         var root = document != null ? document.rootVisualElement : null;
         if (root != null)
@@ -260,11 +346,17 @@ public class AppUiHost : MonoBehaviour
         // rule, and so a catalog that ever grows one has an obvious place to be unhooked.
         articlesViewModel?.Dispose();
         articleViewModel?.Dispose();
+        // Before the adapter it subscribes to. The adapter's own subscription is
+        // to a STATIC event (Diag.Changed), so skipping its Dispose would keep
+        // this whole graph alive past the scene.
+        diagnosticsViewModel?.Dispose();
+        diagnosticsAdapter?.Dispose();
         conditionsAdapter?.Dispose();
         tideAdapter?.Dispose();
         activeBeachAdapter?.Dispose();
         sightingReportsAdapter?.Dispose();
         arSelectionAdapter?.Dispose();
+        arViewModeAdapter?.Dispose();
         // Both hold engine resources the GC will not reclaim on its own: a
         // RenderTexture and a VideoPlayer GameObject.
         modelViewerAdapter?.Dispose();
@@ -276,6 +368,8 @@ public class AppUiHost : MonoBehaviour
         // Device-frame picker for the Windows review build (F2/F3, digits 1-5).
         // Compiles to an empty call off desktop, so no #if at the call site.
         DesktopReviewMode.PollHotkeys();
+
+        PollBackButton();
 
         freshnessTimer += Time.unscaledDeltaTime;
         if (freshnessTimer >= FreshnessRefreshInterval)
@@ -290,6 +384,34 @@ public class AppUiHost : MonoBehaviour
             // and a healthy queue looks stuck.
             reportViewModel?.NotifyTimePassed();
         }
+    }
+
+    /// <summary>
+    /// Android's system Back button, which the Input System reports as the
+    /// Escape key. <b>The shell still does not navigate on it</b> — that is the
+    /// standing decision recorded on <see cref="MdRouter.Back"/>, and this does
+    /// not change it. The one thing that consumes a press is the tester report
+    /// sheet: while it is up, Back closes it and cancels the report, exactly like
+    /// its "Cancelar". With the sheet down (and in every build without the
+    /// tester UI) a press does what it did before: nothing.
+    ///
+    /// <para>Polled from the Input System rather than taken from a UI Toolkit
+    /// <c>NavigationCancelEvent</c>: that event goes to whichever element has
+    /// focus, so it would depend on where focus happened to be left.</para>
+    ///
+    /// <para>A press while the on-screen keyboard is up belongs to the keyboard
+    /// (Android closes it and normally never forwards the key). The explicit
+    /// check is for the case where it is forwarded anyway: closing the sheet on
+    /// that press would throw away a note the tester was in the middle of
+    /// typing.</para>
+    /// </summary>
+    void PollBackButton()
+    {
+        if (diagnosticsOverlay == null) return;
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard == null || !keyboard.escapeKey.wasPressedThisFrame) return;
+        if (TouchScreenKeyboard.visible) return;
+        diagnosticsOverlay.HandleBackPressed();
     }
 
     // ---- Screen registration ------------------------------------------------
@@ -604,6 +726,9 @@ public class AppUiHost : MonoBehaviour
     /// </summary>
     void OnRouteChanged(string route)
     {
+        // Field diagnostics: a no-op unless the build records (see Diag).
+        Diag.NoteRoute(route);
+
         if (screenManager != null) screenManager.SetRoute(route);
 
         bool arRoute = route == AppRoutes.Mergulho;
@@ -657,6 +782,7 @@ public class AppUiHost : MonoBehaviour
         // portrait-locked — and no portrait preset has a side inset.
         var preset = DesktopReviewMode.Current;
         router.SetEdgeInsets(preset.Top, 0f, 0f, preset.Bottom);
+        diagnosticsOverlay?.SetEdgeInsets(preset.Top, 0f, 0f, preset.Bottom);
 #else
         var root = document != null ? document.rootVisualElement : null;
         if (root == null) return;
@@ -670,11 +796,16 @@ public class AppUiHost : MonoBehaviour
         float rightPx = Screen.width - safe.xMax;
         float bottomPx = safe.yMin;
 
-        router.SetEdgeInsets(
-            Mathf.Max(0f, topPx) * panelUnitsPerPixel,
-            Mathf.Max(0f, leftPx) * panelUnitsPerPixel,
-            Mathf.Max(0f, rightPx) * panelUnitsPerPixel,
-            Mathf.Max(0f, bottomPx) * panelUnitsPerPixel);
+        float top = Mathf.Max(0f, topPx) * panelUnitsPerPixel;
+        float left = Mathf.Max(0f, leftPx) * panelUnitsPerPixel;
+        float right = Mathf.Max(0f, rightPx) * panelUnitsPerPixel;
+        float bottom = Mathf.Max(0f, bottomPx) * panelUnitsPerPixel;
+
+        router.SetEdgeInsets(top, left, right, bottom);
+        // The tester report layer is not a screen, so the router does not forward
+        // to it. It gets the RAW insets — its sheet covers the navigation bar, so
+        // it has to clear the home indicator itself.
+        diagnosticsOverlay?.SetEdgeInsets(top, left, right, bottom);
 #endif
     }
 

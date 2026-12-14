@@ -11,7 +11,10 @@ namespace MergulhoVirtual.UI
         public bool Valid;
         public float CurrentHeightM;
 
-        /// <summary>True when the next hourly sample is higher than the current one.</summary>
+        /// <summary>True while the tide is heading for its next HIGH: decided from the
+        /// published extrema (the next high comes before the next low), not from two
+        /// hourly samples, which disagreed with the next event for the rest of the hour
+        /// after every extremum.</summary>
         public bool Rising;
 
         /// <summary>Next DHN high-tide event (UTC); DateTime.MinValue = unknown.</summary>

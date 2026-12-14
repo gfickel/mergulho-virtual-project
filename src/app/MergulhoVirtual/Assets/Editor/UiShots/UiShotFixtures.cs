@@ -6,6 +6,25 @@ using UnityEngine;
 
 namespace MergulhoVirtual.UiShots
 {
+    /// <summary>Which state of the tester-build problem reporter a shot subject
+    /// wants; see <see cref="UiShotFixtures.Diagnostics"/>.</summary>
+    public enum DiagnosticsShot
+    {
+        /// <summary>No recorder — a Play Store build. Nothing is added to the tree.</summary>
+        Off,
+        /// <summary>The floating button alone.</summary>
+        Button,
+        /// <summary>The open sheet for a tester whose name is saved: screenshot
+        /// taken, a note typed, files waiting.</summary>
+        SheetReturning,
+        /// <summary>The open sheet on a first run: no saved name (so the field),
+        /// no screenshot, uploads suspended.</summary>
+        SheetFirstRun,
+        /// <summary>Just after "Enviar": the sheet is gone and the confirmation
+        /// snackbar is up, raised clear of the navigation bar.</summary>
+        Submitted,
+    }
+
     /// <summary>
     /// Deterministic stand-ins for every service the UI layer consumes, so a
     /// screenshot only changes when the UI changes. Nothing here touches GPS,
@@ -59,6 +78,25 @@ namespace MergulhoVirtual.UiShots
         /// picks the offline variant over the generic error.</summary>
         public static bool Offline;
 
+        /// <summary>What <see cref="IArViewMode"/> reports, so the Mergulho HUD's
+        /// "Andar livre" chip can be shot in both states. Per-subject, like the
+        /// two flags above.</summary>
+        public static bool FreeWalk;
+
+        /// <summary>
+        /// The tester-build "Reportar problema" layer, per subject. <b>Off for
+        /// every subject that does not ask for it</b>, which is what keeps the
+        /// rest of <c>.shots/</c> identical to a Play Store build: with
+        /// <see cref="DiagnosticsShot.Off"/> the fake reports itself unavailable
+        /// and the harness adds nothing to the tree, exactly as AppUiHost does.
+        /// </summary>
+        public static DiagnosticsShot Diagnostics;
+
+        /// <summary>What the sample report in the open-sheet shot says. Fixture
+        /// only — two lines long so the multi-line field has something to wrap.</summary>
+        public const string DiagnosticsSampleNote =
+            "O tubarão apareceu em cima da areia e ficou tremendo quando a onda chegou perto.";
+
         /// <summary>Every fake, keyed by the interface a constructor may ask for.</summary>
         public static readonly IReadOnlyDictionary<Type, object> Services =
             new Dictionary<Type, object>
@@ -75,6 +113,9 @@ namespace MergulhoVirtual.UiShots
                 [typeof(ISightingReports)] = new FixedSightingReports(),
                 [typeof(IPhotoPicker)] = new FixedPhotoPicker(),
                 [typeof(IArSelection)] = new SilentArSelection(),
+                [typeof(IArViewMode)] = new FlaggedArViewMode(),
+                [typeof(IArAnimalCall)] = new InertArAnimalCall(),
+                [typeof(IDiagnostics)] = new FlaggedDiagnostics(),
                 [typeof(ISpeciesModelViewer)] = new StandInModelViewer(),
                 [typeof(IVideoPlayback)] = new StandInVideoPlayback(),
                 [typeof(IArticleCatalog)] = new FileArticleCatalog(),
@@ -365,6 +406,90 @@ namespace MergulhoVirtual.UiShots
 #pragma warning restore 67
 
             public void SetListening(bool listening) { }
+        }
+
+        /// <summary>
+        /// The AR view mode, switched by <see cref="FreeWalk"/>. There is no AR
+        /// camera in batchmode, so this only has to hold the bool the chip paints.
+        /// </summary>
+        sealed class FlaggedArViewMode : IArViewMode
+        {
+            public bool FreeWalk => UiShotFixtures.FreeWalk;
+
+            public event Action Changed;
+
+            public void SetFreeWalk(bool value)
+            {
+                if (UiShotFixtures.FreeWalk == value) return;
+                UiShotFixtures.FreeWalk = value;
+                Changed?.Invoke();
+            }
+        }
+
+        /// <summary>
+        /// The Mergulho HUD's "Chamar tubarões" chip. Registered so the chip is
+        /// DRAWN in every <c>mergulho*</c> shot (a ViewModel given no
+        /// <see cref="IArAnimalCall"/> hides it); nothing taps it in a capture
+        /// and there are no animals in batchmode, so it has nothing to bring.
+        /// </summary>
+        sealed class InertArAnimalCall : IArAnimalCall
+        {
+            public bool CallAnimals() => false;
+        }
+
+        // ------------------------------------------------------------------
+        // Field diagnostics (tester builds). There is no recorder in batchmode —
+        // DiagRecorder refuses to start there — so the tester layer is driven by
+        // this stand-in, switched per subject by Diagnostics. It answers
+        // BeginReport from inside the call (the real one answers a frame later),
+        // which is what lets a single capture pass render the open sheet.
+        // ------------------------------------------------------------------
+        sealed class FlaggedDiagnostics : IDiagnostics
+        {
+            static DiagnosticsShot Shot => UiShotFixtures.Diagnostics;
+
+            public bool IsAvailable => Shot != DiagnosticsShot.Off;
+
+            /// <summary>A returning tester has a saved name (the one-line summary);
+            /// a first run has none (the field).</summary>
+            public string TesterName
+            {
+                get => Shot == DiagnosticsShot.SheetFirstRun ? "" : "Ana Souza";
+                set { }
+            }
+
+#pragma warning disable 67 // nothing changes mid-shot
+            public event Action Changed;
+#pragma warning restore 67
+
+            public bool BeginReport(Action<string> onReady)
+            {
+                if (!IsAvailable) return false;
+                // First run doubles as the "no screenshot" variant.
+                onReady(Shot == DiagnosticsShot.SheetFirstRun ? null : "shot-153000-1.jpg.pending");
+                return true;
+            }
+
+            public void SubmitReport(string note) { }
+
+            public void CancelReport() { }
+
+            /// <summary>Returning: a backlog and a recent good upload — the
+            /// longest status line there is, so it is the wrap test. First run:
+            /// uploads suspended, the line that points at the share button.</summary>
+            public DiagnosticsStatus GetStatus() => Shot == DiagnosticsShot.SheetFirstRun
+                ? new DiagnosticsStatus { FilesWaiting = 2, UploadsSuspended = true }
+                : new DiagnosticsStatus
+                {
+                    FilesWaiting = 3,
+                    FilesSent = 12,
+                    LastUploadOk = true,
+                    LastUploadUtc = FixedNowUtc.AddMinutes(-58),
+                };
+
+            public void SendNow() { }
+
+            public void ShareArchive(Action<bool, string> done) => done?.Invoke(false, "no recorder in batchmode");
         }
 
         /// <summary>

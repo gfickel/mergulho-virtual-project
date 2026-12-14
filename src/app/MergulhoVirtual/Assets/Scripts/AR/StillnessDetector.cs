@@ -22,13 +22,16 @@ using InputSystemGyroscope = UnityEngine.InputSystem.Gyroscope;
 /// thresholds are deliberately loose and smoothed with an EMA. They must be set
 /// from values measured on a real device at the real location rather than from
 /// the unit labels (gyro ≈ rad/s, accel ≈ g, but backends differ slightly per
-/// platform): read SmoothedGyro/SmoothedAccel — logging them, or via
-/// ArStabilizationController.BuildTelemetry() — then set the thresholds on this
+/// platform): log SmoothedGyro/SmoothedAccel, then set the thresholds on this
 /// component in the Inspector and rebuild. There is no on-device tuning UI.
+///
+/// The EMA weight is applied per FRAME, so the smoothing is frame-rate
+/// dependent; the AR route pins 30 fps via ScreenManager, which is the rate the
+/// thresholds assume.
 ///
 /// This component is a thin shell: sensor plumbing lives here, the decision
 /// itself lives in <see cref="StillnessCore"/> (Assets/Scripts/AR/Core) so it
-/// can be measured offline by Assets/Editor/ArSim without a phone.
+/// can be unit-tested without a phone.
 /// </summary>
 public class StillnessDetector : MonoBehaviour
 {
@@ -56,7 +59,7 @@ public class StillnessDetector : MonoBehaviour
     /// <summary>True when at least the gyroscope is present and enabled.</summary>
     public bool HasSensors { get; private set; }
 
-    /// <summary>Smoothed values, exposed for the on-screen tuning/debug UI.</summary>
+    /// <summary>Smoothed values, exposed for logging while tuning the thresholds.</summary>
     public float SmoothedGyro { get; private set; }
     public float SmoothedAccel { get; private set; }
 
@@ -102,7 +105,7 @@ public class StillnessDetector : MonoBehaviour
 
         // Copied EVERY frame, not once: a value written to the public fields while
         // the app runs (an Inspector edit during Play) has to take effect on the
-        // next frame exactly as it did before the extraction.
+        // next frame.
         core.Config = new StillnessCore.Settings
         {
             gyroStillThreshold = gyroStillThreshold,

@@ -1,5 +1,12 @@
 # How ocean waves corrupt ARCore/ARKit VIO — a physically defensible model for an offline simulator
 
+> **Status, 2026-11-26.** The offline simulator this document was written to specify has been
+> removed from the repo, along with the `GpsArKalmanFusion` / `GnssProvider` code and the gate's
+> `relocalizationJumpThreshold` that it mentions (all recoverable at commit `59b85ed`). The document
+> is kept as the evidence base: §1–§2 (mechanism and wave climate), §4 (what ARCore exposes) and
+> §3.8 (the on-device falsification tests, still unrun). References to those components and to
+> simulator parameters are historical.
+
 **Purpose.** Build a simulator that reproduces, offline and deterministically, the phantom camera
 motion that ARCore's visual-inertial odometry (VIO) produces when a user stands on a Fernando de
 Noronha beach and points the phone at breaking surf. This document is the *model*: mechanism

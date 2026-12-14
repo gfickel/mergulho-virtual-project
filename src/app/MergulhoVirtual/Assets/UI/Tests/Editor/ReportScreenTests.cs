@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using MergulhoVirtual.DesignSystem;
 using MergulhoVirtual.UI.Navigation;
 using NUnit.Framework;
+using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace MergulhoVirtual.UI.Tests
@@ -84,9 +86,14 @@ namespace MergulhoVirtual.UI.Tests
         {
             public string Key = "Sueste Beach";
             public string ActiveBeachKey => Key;
-#pragma warning disable 67
             public event Action<string> ActiveBeachChanged;
-#pragma warning restore 67
+
+            /// <summary>GPS (or the override) resolved a different beach.</summary>
+            public void Resolve(string key)
+            {
+                Key = key;
+                ActiveBeachChanged?.Invoke(key);
+            }
         }
 
         sealed class FakeBeaches : IBeachCatalog
@@ -101,6 +108,7 @@ namespace MergulhoVirtual.UI.Tests
         FakeSpecies species;
         FakeReports reports;
         FakePicker picker;
+        FakeActiveBeach activeBeach;
         ReportViewModel vm;
         ReportScreen screen;
         List<string> routes;
@@ -111,6 +119,7 @@ namespace MergulhoVirtual.UI.Tests
             species = new FakeSpecies();
             reports = new FakeReports();
             picker = new FakePicker();
+            activeBeach = new FakeActiveBeach();
             routes = new List<string>();
         }
 
@@ -121,7 +130,7 @@ namespace MergulhoVirtual.UI.Tests
         /// state a user ever sees.</summary>
         void Build()
         {
-            vm = new ReportViewModel(species, reports, picker, new FakeActiveBeach(), new FakeBeaches(),
+            vm = new ReportViewModel(species, reports, picker, activeBeach, new FakeBeaches(),
                 utcNow: () => Now, toLocalTime: d => d);
             screen = new ReportScreen(vm);
             screen.NavigationRequested += route => routes.Add(route);
@@ -298,6 +307,41 @@ namespace MergulhoVirtual.UI.Tests
             Assert.That(media.AtCapacity, Is.True, "one photo this slice");
         }
 
+        /// <summary>
+        /// The thumbnail is a phone photo minified about tenfold into a ~110dp tile, so
+        /// it needs its mip chain: without one the tile is bilinear over a 10:1
+        /// reduction and aliases. Dropping the chain to save memory was tried and
+        /// reverted. This decodes a real file through the screen, because the property
+        /// under test is what <c>LoadImage</c> leaves behind, not what the constructor
+        /// was asked for.
+        /// </summary>
+        [Test]
+        public void PhotoThumbnail_KeepsItsMipChain_SoTheMinifiedTileDoesNotAlias()
+        {
+            string path = Path.Combine(Application.temporaryCachePath, "mv-report-thumbnail-test.png");
+            var source = new Texture2D(16, 16, TextureFormat.RGBA32, mipChain: false);
+            try
+            {
+                File.WriteAllBytes(path, source.EncodeToPNG());
+                Build();
+                picker.Next = PhotoPickResult.Picked(path, 1024);
+                vm.PickPhoto();
+
+                var thumb = screen.Q<Image>(className: MvMediaPicker.ThumbClassName);
+                var texture = thumb != null ? thumb.image as Texture2D : null;
+                Assert.That(texture, Is.Not.Null, "the picked file decodes into the tile");
+                Assert.That(texture.width, Is.EqualTo(16), "the decode replaced the 2x2 placeholder");
+                Assert.That(texture.mipmapCount, Is.GreaterThan(1),
+                    "a photo drawn far below its own size needs mips or the tile aliases");
+            }
+            finally
+            {
+                vm?.RemovePhoto();   // the screen releases its texture when the path changes
+                UnityEngine.Object.DestroyImmediate(source);
+                if (File.Exists(path)) File.Delete(path);
+            }
+        }
+
         [Test]
         public void PhotoPickFailure_IsShownUnderThePicker()
         {
@@ -383,6 +427,75 @@ namespace MergulhoVirtual.UI.Tests
         }
 
         /// <summary>
+        /// Regression: the button stays live during the ~1.2 s the success notice is
+        /// shown, and the accepted submit has just emptied the form. A second tap used
+        /// to run <c>Submit</c> again, fail validation (no photo any more) and replace
+        /// the green "Enviando avistamento…" with a red "Adicione uma foto…" — a
+        /// queued report reading as a failure. Detached from a panel the exit is
+        /// requested synchronously, so two calls in a row are exactly that double tap.
+        /// </summary>
+        [Test]
+        public void ASecondSubmitWhileLeaving_IsIgnored_AndTheSuccessNoticeStands()
+        {
+            Build();
+            vm.PickPhoto();
+
+            screen.SubmitForTests();
+            screen.SubmitForTests();
+
+            Assert.That(Status().text, Is.EqualTo(ReportViewModel.SubmittingText),
+                "the report WAS queued — the notice must not be replaced by a validation error");
+            Assert.That(Status().ClassListContains("mv-report__status--error"), Is.False);
+            Assert.That(Visible(Status()), Is.True);
+            Assert.That(vm.LastSubmitAccepted, Is.True);
+            Assert.That(routes, Is.EqualTo(new[] { AppRoutes.Home }),
+                "one accepted submit, one exit — the second tap must not ask to leave again");
+        }
+
+        /// <summary>
+        /// The guard is per visit, not permanent: it is dropped with the pending exit
+        /// (<c>OnExit</c> / <c>OnEnter</c>), so the next sighting submits normally and
+        /// a missing photo is reported again.
+        /// </summary>
+        [Test]
+        public void TheSubmitGuard_EndsWithTheVisit()
+        {
+            Build();
+            vm.PickPhoto();
+            screen.SubmitForTests();
+
+            screen.OnExit();
+            screen.OnEnter();
+            screen.SubmitForTests();     // a new visit, an empty form: a real validation error
+
+            Assert.That(Status().text, Is.EqualTo(ReportViewModel.MissingPhotoText));
+            Assert.That(Status().ClassListContains("mv-report__status--error"), Is.True);
+
+            picker.Next = PhotoPickResult.Picked("/tmp/mv-test-photo-2.jpg", 1024);
+            vm.PickPhoto();
+            screen.SubmitForTests();
+
+            Assert.That(Status().text, Is.EqualTo(ReportViewModel.SubmittingText));
+            Assert.That(routes, Is.EqualTo(new[] { AppRoutes.Home, AppRoutes.Home }));
+        }
+
+        /// <summary>A refused or invalid submit leaves nothing pending, so it must not
+        /// arm the guard — the user is expected to fix the form and tap again.</summary>
+        [Test]
+        public void ARejectedSubmit_DoesNotBlockTheNextOne()
+        {
+            Build();
+            screen.SubmitForTests();     // no photo
+            Assert.That(Status().text, Is.EqualTo(ReportViewModel.MissingPhotoText));
+
+            vm.PickPhoto();
+            screen.SubmitForTests();
+
+            Assert.That(Status().text, Is.EqualTo(ReportViewModel.SubmittingText));
+            Assert.That(routes, Is.EqualTo(new[] { AppRoutes.Home }));
+        }
+
+        /// <summary>
         /// Regression: MdCheckbox raises ValueChanged on a programmatic set too, so
         /// a handler that toggled blindly would re-check every box the moment the
         /// form reset painted them back to false — and the next report would ship
@@ -437,6 +550,56 @@ namespace MergulhoVirtual.UI.Tests
 
             var label = screen.Q<Label>(className: "mv-report__beach-label");
             Assert.That(label.text, Is.EqualTo(ReportViewModel.NoBeachText));
+        }
+
+        /// <summary>
+        /// The beach usually resolves a few seconds AFTER the form opens. The line is
+        /// repainted from the ViewModel's <c>Changed</c>, so this is the screen-side
+        /// half of the ViewModel subscribing to the active-beach service: without it
+        /// the form kept saying "Praia não detectada" while Submit filed the report
+        /// under the resolved beach.
+        /// </summary>
+        [Test]
+        public void BeachLine_FollowsABeachResolvedAfterTheFormOpened()
+        {
+            activeBeach.Key = null;
+            Build();
+            var label = screen.Q<Label>(className: "mv-report__beach-label");
+            Assert.That(label.text, Is.EqualTo(ReportViewModel.NoBeachText));
+
+            activeBeach.Resolve("Sueste Beach");
+
+            Assert.That(label.text, Is.EqualTo("Baía do Sueste"));
+        }
+
+        // ---- Identity fields -------------------------------------------------
+
+        /// <summary>
+        /// MdTextField exposes neither, so both are set on the Unity TextField it wraps
+        /// (the DiagnosticsReportOverlay pattern). The e-mail keyboard is the one with
+        /// "@" on its first page; the caps stop a paste of arbitrary length travelling
+        /// with every report.
+        /// </summary>
+        [Test]
+        public void IdentityFields_CapTheirLength_AndTheEmailFieldAsksForTheEmailKeyboard()
+        {
+            Build();
+
+            var name = screen.Q<MdTextField>(className: ReportScreen.NameFieldClassName);
+            var email = screen.Q<MdTextField>(className: ReportScreen.EmailFieldClassName);
+            Assert.That(name, Is.Not.Null);
+            Assert.That(email, Is.Not.Null);
+            Assert.That(name.LabelText, Is.EqualTo(ReportViewModel.NamePlaceholder));
+            Assert.That(email.LabelText, Is.EqualTo(ReportViewModel.EmailPlaceholder));
+
+            Assert.That(name.Q<TextField>().maxLength, Is.EqualTo(80));
+            Assert.That(email.Q<TextField>().maxLength, Is.EqualTo(254));
+            Assert.That(ReportViewModel.MaxReporterNameLength, Is.EqualTo(80));
+            Assert.That(ReportViewModel.MaxReporterEmailLength, Is.EqualTo(254));
+
+            Assert.That(email.Q<TextField>().keyboardType, Is.EqualTo(TouchScreenKeyboardType.EmailAddress));
+            Assert.That(name.Q<TextField>().keyboardType, Is.EqualTo(TouchScreenKeyboardType.Default),
+                "a name is ordinary text — only the address field changes keyboard");
         }
 
         // ---- Retrying a failed report ---------------------------------------

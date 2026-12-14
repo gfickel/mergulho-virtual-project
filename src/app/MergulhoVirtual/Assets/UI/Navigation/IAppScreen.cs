@@ -23,7 +23,10 @@ namespace MergulhoVirtual.UI.Navigation
         /// <summary>The element the router parents into the screen container.</summary>
         VisualElement Root { get; }
 
-        /// <summary>Screen became visible. Subscribe, refresh, reset scroll here.</summary>
+        /// <summary>Screen became visible. Subscribe, refresh, reset scroll here —
+        /// always to the top: when the entry is a return via <c>MdRouter.Back</c>
+        /// the router re-applies the offset the screen was left at afterwards, so a
+        /// screen never needs to tell a return from a first visit.</summary>
         void OnEnter();
 
         /// <summary>Screen was hidden. Unsubscribe and release anything per-visit.</summary>

@@ -5,10 +5,34 @@
  * Elevation note: UI Toolkit has no box-shadow, so M3 elevation is expressed
  * through surface-container-* colors (tone-based elevation, the same strategy
  * M3 itself uses in dark theme) — there is no _elevation.uss.
+ *
+ * FOCUS IS 0, NOT M3'S 0.10 — AND THAT IS DELIBERATE
+ *  M3's focus layer is a keyboard / d-pad affordance: it shows which control the
+ *  next key press will act on. This app has no keyboard or d-pad navigation, so
+ *  on a phone the only thing that ever focuses a control is touching it. Every
+ *  interactive component is `focusable`, a pointer-down focuses it, and nothing
+ *  blurs on pointer-up — so at 0.10 (the same value as pressed) the LAST-TAPPED
+ *  control kept a pressed-looking veil until something else was touched. A species
+ *  chip just selected looked different from the other selected chip, and "Andar
+ *  livre" on the AR HUD still looked half-on after being switched off.
+ *
+ *  Every `:focus .md-state-layer` rule is kept, pointing at this token, so the
+ *  tint is ONE number away: when keyboard / d-pad / switch-access navigation
+ *  lands, restore 0.10 here (and decide then how a touch-focus is told apart from
+ *  a key-focus — UI Toolkit has no :focus-visible, so it would be a class set
+ *  from C#). Do not delete the rules to "tidy up".
+ *
+ *  One consequence to know about, from the rule ORDER every sheet uses
+ *  (:hover, then :focus, then :active, equal specificity, so the later wins):
+ *  pressed feedback is untouched, because :active still comes last; but a
+ *  focused control that is merely hovered now resolves to this 0 instead of
+ *  the 0.08 hover veil. That only exists with a mouse (the Windows review
+ *  build, the editor): the control you just clicked shows no hover tint until
+ *  focus moves elsewhere.
  */
 :root {
     --md-sys-state-hover-opacity: 0.08;
-    --md-sys-state-focus-opacity: 0.10;
+    --md-sys-state-focus-opacity: 0;
     --md-sys-state-pressed-opacity: 0.10;
     --md-sys-state-dragged-opacity: 0.16;
     --md-sys-state-disabled-content-opacity: 0.38;

@@ -13,8 +13,9 @@ namespace MergulhoVirtual.UI
     /// <para><b>This screen is a HUD, not a page.</b> Everything behind it is the
     /// live camera, so — unlike every other screen here — it paints no opaque
     /// surface at all: the root and every container are transparent and
-    /// <see cref="PickingMode.Ignore"/>, and only the two real surfaces (the top
-    /// controls and the species card) are pickable. That is what lets a tap on
+    /// <see cref="PickingMode.Ignore"/>, and only the real surfaces (the top
+    /// controls, the two chips under them and the species card) are
+    /// pickable. That is what lets a tap on
     /// open water fall through the UI Toolkit panel to the uGUI canvas and the AR
     /// scene underneath, which is where it has to land for
     /// <c>ObjectInteraction</c>'s raycast to see it.</para>
@@ -36,6 +37,14 @@ namespace MergulhoVirtual.UI
     /// paints beneath this screen any more and MainScreen is an empty shell awaiting
     /// deletion — see AppUiHost.OnRouteChanged.</para>
     ///
+    /// <para><b>The two chips are NOT in the V2 Figma.</b> Tela 8 draws the back
+    /// button, the beach pill and the card, and nothing else. Both chips in the
+    /// row under the controls are engineering additions, and their look, wording
+    /// and position are placeholders awaiting the designer's restyle:
+    /// "Andar livre" switches the AR camera between the steady default and free
+    /// walking (see <see cref="IArViewMode"/>), and "Chamar tubarões" brings the
+    /// animals in front of the user (see <see cref="IArAnimalCall"/>).</para>
+    ///
     /// <para>Router-agnostic like the rest: it raises <see cref="BackRequested"/>
     /// and the host decides what "back" means from a tab root.</para>
     /// </summary>
@@ -44,7 +53,23 @@ namespace MergulhoVirtual.UI
         readonly MergulhoViewModel vm;
         readonly PraiasViewModel praias;
 
+        /// <summary>Class of the row that holds the two chips (the call chip and
+        /// the view-mode chip). The name predates the call chip.</summary>
+        public const string ViewModeRowClassName = "mv-mergulho__mode-row";
+
+        /// <summary>Class of the view-mode chip itself.</summary>
+        public const string ViewModeChipClassName = "mv-mergulho__mode";
+
+        /// <summary>Class of the "call the animals" chip.</summary>
+        public const string CallChipClassName = "mv-mergulho__call";
+
+        /// <summary>Modifier on the call chip while the view-mode chip is showing
+        /// next to it: the 8dp between the two (USS has no <c>gap</c>).</summary>
+        public const string CallChipSpacedClassName = "mv-mergulho__call--spaced";
+
         readonly MvHeroHeader hero;
+        readonly MdChip callChip;
+        readonly MdChip viewModeChip;
         readonly VisualElement dock;
         readonly VisualElement card;
         readonly Label titleLabel;
@@ -83,6 +108,9 @@ namespace MergulhoVirtual.UI
             hero.BackClicked += () => BackRequested?.Invoke();
             hero.SelectorClicked += OpenBeachSelector;
             Add(hero);
+
+            hero.Q(className: MvHeroHeader.ForegroundClassName).Add(
+                BuildViewModeRow(out callChip, out viewModeChip));
 
             // The card is bottom-anchored ABOVE the navigation bar, not a bottom
             // sheet (§8.4). The dock is the flexible space between the control
@@ -165,6 +193,129 @@ namespace MergulhoVirtual.UI
         void OpenBeachSelector() =>
             PraiasScreen.OpenBeachMenu(hero.Selector, praias, praias.SelectBeach);
 
+        // ---- The chip row ("Chamar tubarões" + "Andar livre") ---------------
+
+        /// <summary>
+        /// NOT IN THE V2 FIGMA — two engineering additions awaiting the designer's
+        /// restyle (see the class remarks). One row, right-aligned directly under
+        /// the back button + beach pill, reading [Chamar tubarões] [Andar livre].
+        ///
+        /// <para>It goes INSIDE the hero's controls plane, as the row after the
+        /// component's own top row. That plane is what
+        /// <see cref="MvHeroHeader.TopInset"/> pads, so the chips follow the
+        /// status-bar inset with the controls above them and can never slide
+        /// under a notch. The row is non-pickable like every other container
+        /// here; the two chips are the only things in it that take a tap.</para>
+        ///
+        /// <para><b>The call chip is an ASSIST chip</b> — an action, not a
+        /// toggle: it never becomes selected and never grows a check mark, so it
+        /// cannot be mistaken for a second mode. It carries no icon on purpose:
+        /// the subset icon font has no glyph that reads as "summon", and a
+        /// wrong-but-plausible glyph is exactly what the project forbids (see
+        /// the notes in tools/design_system/material_symbols_icons.txt).</para>
+        ///
+        /// <para><b>The view-mode chip is a FILTER chip</b>, selected = free walk
+        /// on, so a selected one carries a check mark — a second cue besides the
+        /// colour swap, which matters when the backdrop is a bright beach. A
+        /// filter chip flips its own <see cref="MdChip.Selected"/> when tapped;
+        /// the handler then repaints it from the ViewModel, which stays the only
+        /// authority over the value.</para>
+        /// </summary>
+        VisualElement BuildViewModeRow(out MdChip call, out MdChip mode)
+        {
+            var row = new VisualElement { pickingMode = PickingMode.Ignore };
+            row.AddToClassList(ViewModeRowClassName);
+
+            call = new MdChip { Kind = MdChipKind.Assist, Text = vm.CallLabel };
+            call.AddToClassList(CallChipClassName);
+            call.Clicked += OnCallChipClicked;
+            row.Add(call);
+
+            mode = new MdChip { Kind = MdChipKind.Filter, Text = vm.ViewModeLabel };
+            mode.AddToClassList(ViewModeChipClassName);
+            mode.Clicked += OnViewModeChipClicked;
+            row.Add(mode);
+
+            return row;
+        }
+
+        /// <summary>
+        /// Asks the AR side to bring the animals over and says what happened.
+        /// The message is shown either way: a tap that found nothing to call
+        /// must not look like a tap that was ignored.
+        /// </summary>
+        void OnCallChipClicked()
+        {
+            bool called = vm.CallAnimals();
+            ShowMessage(vm.CallMessage(called));
+        }
+
+        /// <summary>
+        /// Test seam: runs the call chip's tap handler, for the same reason
+        /// <see cref="TapViewModeChipForTests"/> exists.
+        /// </summary>
+        internal void TapCallChipForTests() => OnCallChipClicked();
+
+        void OnViewModeChipClicked()
+        {
+            bool before = vm.FreeWalk;
+            vm.ToggleFreeWalk();
+            // Unconditional: the chip already flipped itself, so if the AR side
+            // did not follow, this is what puts the chip back.
+            RenderViewMode();
+            if (vm.FreeWalk != before) ShowMessage(vm.ViewModeMessage);
+        }
+
+        /// <summary>
+        /// Test seam: runs the chip's tap handler. EditMode has no panel, so the
+        /// chip's <c>Clickable</c> cannot be driven with a synthetic pointer event
+        /// — the same reason <c>ReportScreen.SubmitForTests</c> exists.
+        /// </summary>
+        internal void TapViewModeChipForTests() => OnViewModeChipClicked();
+
+        /// <summary>
+        /// Answers a tap on one of the two chips with a snackbar: what the mode
+        /// just chosen does, or what became of the call. Only ever after a tap —
+        /// a mode that changed some other way is repainted silently.
+        ///
+        /// <para>MdSnackbar docks at the bottom of the whole panel, which is where
+        /// the navigation bar is. This screen is laid out above the bar, so the
+        /// distance from its own bottom edge to the panel's is the bar's height;
+        /// the snackbar is raised by that much so the tabs stay visible and
+        /// tappable while it is up.</para>
+        /// </summary>
+        void ShowMessage(string text)
+        {
+            if (panel == null) return; // EditMode tests: no panel, nothing to show on.
+
+            var snackbar = MdSnackbar.Show(this, text);
+            float lift = panel.visualTree.worldBound.yMax - worldBound.yMax;
+            if (!float.IsNaN(lift) && lift > 0f) snackbar.style.bottom = lift;
+        }
+
+        /// <summary>
+        /// Paints both chips of the row. They hide independently — each has its
+        /// own optional service — so the 8dp between them is a modifier class
+        /// that is on only while BOTH show: a margin left on a lone call chip
+        /// would pull it off the gutter the pill above it sits on.
+        /// </summary>
+        void RenderViewMode()
+        {
+            // Hidden, not disabled, when there is no AR side to act on: a chip
+            // that cannot change anything is noise over the camera.
+            bool hasCall = vm.HasCallButton;
+            bool hasMode = vm.HasViewModeToggle;
+
+            callChip.style.display = hasCall ? DisplayStyle.Flex : DisplayStyle.None;
+            callChip.EnableInClassList(CallChipSpacedClassName, hasCall && hasMode);
+            // An assist chip does not select itself; this only undoes a Selected
+            // set from outside, so the action can never read as a mode.
+            callChip.Selected = false;
+
+            viewModeChip.style.display = hasMode ? DisplayStyle.Flex : DisplayStyle.None;
+            viewModeChip.Selected = vm.FreeWalk;
+        }
+
         // ---- Species info card ----------------------------------------------
 
         /// <summary>
@@ -242,6 +393,7 @@ namespace MergulhoVirtual.UI
         void Render()
         {
             hero.SelectorText = praias.LocationTitleText;
+            RenderViewMode();
 
             bool open = vm.HasSelection;
             card.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;

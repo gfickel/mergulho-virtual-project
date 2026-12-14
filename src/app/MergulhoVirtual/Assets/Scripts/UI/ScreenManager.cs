@@ -47,6 +47,13 @@ public class ScreenManager : MonoBehaviour
     private bool splashActive;
     private string route;
 
+    /// <summary>True while the Mergulho (AR) route is the one on screen — the
+    /// splash does not count, even though AR runs behind it.</summary>
+    public bool IsArRouteActive { get; private set; }
+
+    /// <summary>Raised when <see cref="IsArRouteActive"/> changes, with the new value.</summary>
+    public event System.Action<bool> ArRouteActiveChanged;
+
     void Start()
     {
         if (useOptimizedPerformance)
@@ -101,6 +108,13 @@ public class ScreenManager : MonoBehaviour
         if (cameraInference != null)
         {
             cameraInference.inferenceEnabled = isArRoute;
+        }
+
+        if (isArRoute != IsArRouteActive)
+        {
+            IsArRouteActive = isArRoute;
+            Diag.Event("ar_route", "active", isArRoute);
+            ArRouteActiveChanged?.Invoke(isArRoute);
         }
 
         if (!useOptimizedPerformance) return;

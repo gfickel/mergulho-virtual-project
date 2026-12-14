@@ -89,5 +89,44 @@ namespace MergulhoVirtual.UI.Tests
             string text = ReportFormatter.PhotoTooLarge(24L * 1024 * 1024, 20L * 1024 * 1024);
             Assert.That(text, Is.EqualTo("A foto tem 24 MB. O limite é 20 MB."));
         }
+
+        /// <summary>
+        /// The message is only ever shown for a photo OVER the limit, so the photo's
+        /// size is rounded up to the next tenth: round-to-nearest printed a 20.03 MB
+        /// file as "A foto tem 20 MB. O limite é 20 MB.", which contradicts itself.
+        /// </summary>
+        [Test]
+        public void PhotoTooLarge_RoundsThePhotoUp_SoItNeverReadsEqualToTheLimit()
+        {
+            const long mb = 1024L * 1024L;
+            const long limit = 20L * mb;
+
+            Assert.That(ReportFormatter.PhotoTooLarge(limit + 1, limit),
+                Is.EqualTo("A foto tem 20.1 MB. O limite é 20 MB."), "one byte over");
+            Assert.That(ReportFormatter.PhotoTooLarge(limit + 3 * mb / 100, limit),
+                Is.EqualTo("A foto tem 20.1 MB. O limite é 20 MB."), "20.03 MB");
+            Assert.That(ReportFormatter.PhotoTooLarge(limit + mb / 2 + 1, limit),
+                Is.EqualTo("A foto tem 20.6 MB. O limite é 20 MB."), "just past 20.5 goes to the next tenth");
+        }
+
+        [Test]
+        public void PhotoTooLarge_DoesNotInflateASizeThatIsAlreadyAWholeTenth()
+        {
+            const long mb = 1024L * 1024L;
+            const long limit = 20L * mb;
+
+            // Exact tenths stay put — rounding up is not "always add a tenth".
+            Assert.That(ReportFormatter.PhotoTooLarge(24L * mb + mb / 2, limit),
+                Is.EqualTo("A foto tem 24.5 MB. O limite é 20 MB."));
+            Assert.That(ReportFormatter.PhotoTooLarge(21L * mb, limit),
+                Is.EqualTo("A foto tem 21 MB. O limite é 20 MB."));
+        }
+
+        [Test]
+        public void Megabytes_ItselfStillRoundsToNearest()
+        {
+            // The general formatter is unchanged: only the too-large message rounds up.
+            Assert.That(ReportFormatter.Megabytes(20L * 1024 * 1024 + 1), Is.EqualTo("20 MB"));
+        }
     }
 }

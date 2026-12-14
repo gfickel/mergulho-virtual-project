@@ -68,6 +68,10 @@ public class SeaDetector : MonoBehaviour
     public float SmoothedScore { get; private set; }
     public float RawScore { get; private set; }
 
+    // Number of classification results that have landed (self-test excluded).
+    // Lets a consumer tell a fresh IsSeaVisible from one left over from earlier.
+    public int ClassificationCount { get; private set; }
+
     // Schedule -> readback-done wall time of the last async inference, so it
     // includes GPU wait and frame granularity (same span the mobilenet
     // classifier used to report). 0 until the first inference completes.
@@ -214,6 +218,7 @@ public class SeaDetector : MonoBehaviour
 
         // Exponential moving average -> stable score
         SmoothedScore = Mathf.Lerp(SmoothedScore, RawScore, smoothing);
+        ClassificationCount++;
 
         Debug.Log($"[SeaDetector] raw={RawScore:P0} smoothed={SmoothedScore:P0} top={GetTopClassName()} visible={IsSeaVisible} runtime={LastInferenceMs:F1} ms");
 

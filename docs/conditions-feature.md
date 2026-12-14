@@ -333,10 +333,10 @@ Responsibilities:
 - Refresh timer: every 30 min while same beach is active.
 
 Endpoints (lat/lon are placeholders — replaced with the resolved beach centroid):
-- `https://marine-api.open-meteo.com/v1/marine?latitude=-3.85&longitude=-32.44&hourly=wave_height,wave_period,wave_direction,sea_surface_temperature&forecast_days=1&timezone=auto`
-- `https://api.open-meteo.com/v1/forecast?latitude=-3.85&longitude=-32.44&hourly=wind_speed_10m,wind_direction_10m&forecast_days=1&timezone=auto`
+- `https://marine-api.open-meteo.com/v1/marine?latitude=-3.85&longitude=-32.44&hourly=wave_height,wave_period,wave_direction,sea_surface_temperature&forecast_days=1&timezone=GMT`
+- `https://api.open-meteo.com/v1/forecast?latitude=-3.85&longitude=-32.44&hourly=wind_speed_10m,wind_direction_10m&forecast_days=1&timezone=GMT`
 
-We pull the **current hour's** value from each hourly array.
+We pull the **current hour's** value from each hourly array. The hour labels are requested in GMT and matched against UTC now (`ConditionsService.CurrentHourIndex`), not `timezone=auto` against the device clock: with `auto` the labels come back in island time, and a phone on any other zone (Brasília time, say) picked the wrong hour. Both requests carry a 20 s timeout, so a half-open socket cannot leave `IsFetching` stuck true and the retry button dead.
 
 ### 4.3 — Beach centroids
 

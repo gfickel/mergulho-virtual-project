@@ -231,7 +231,11 @@ namespace MergulhoVirtual.UI
             }
             Render();
             // A reader that opens mid-article is a bug — same reset Praia detalhe and
-            // Espécie do, and it matters more here because the page is long.
+            // Espécie do, and it matters more here because the page is long. A RETURN
+            // (Back from a species or beach this article linked to) is the exception,
+            // and it is the router's: MdRouter re-applies the offset the reader left at
+            // after this reset, so the screen never has to know which kind of entry
+            // this is.
             scroll.scrollOffset = Vector2.zero;
         }
 
@@ -445,7 +449,7 @@ namespace MergulhoVirtual.UI
         }
 
         /// <summary>
-        /// The one block that carries rich text. <b>Rendered exactly as it arrives</b>:
+        /// Body rich text. <b>Rendered exactly as it arrives</b>:
         /// the build script neutralises every author <c>&lt;</c> (wrapping each one in
         /// <c>&lt;noparse&gt;</c>) before inserting its own
         /// <c>&lt;b&gt; &lt;i&gt; &lt;u&gt; &lt;a href&gt;</c>, so touching the string
@@ -453,10 +457,23 @@ namespace MergulhoVirtual.UI
         /// closes. Note it does NOT escape <c>&amp;</c> or <c>&gt;</c>: neither can open
         /// a tag, and UI Toolkit decodes no HTML entities, so an escaped one would
         /// render as its literal characters.
+        ///
+        /// <para><b>The label is pickable when, and only when, its text carries a
+        /// link.</b> UI Toolkit opens an <c>&lt;a href&gt;</c> itself, from a pointer-up
+        /// callback on the label — which never runs on a <see cref="PickingMode.Ignore"/>
+        /// label, because an ignored element is never the pointer target. Every body
+        /// label here used to be ignored, so the two shipped links drew underlined and
+        /// did nothing. <see cref="MdRichText.PickingModeFor"/> makes exactly the labels
+        /// that contain a link pickable and leaves the rest as they were; the same rule
+        /// is applied to bullet items, callout bodies, quote text and figure captions
+        /// below, and inside <see cref="MvNumberedList"/>. The scheme is not vetted
+        /// here — <c>tools/build_articles.py</c> refuses anything but <c>https://</c> at
+        /// build time. A drag that starts on such a label still scrolls the page (and
+        /// does not open the link): see <see cref="MdRichText"/>.</para>
         /// </summary>
         static VisualElement BuildParagraph(ArticleBlock block)
         {
-            var label = new Label(block.Text) { pickingMode = PickingMode.Ignore };
+            var label = new Label(block.Text) { pickingMode = MdRichText.PickingModeFor(block.Text) };
             label.AddToClassList("md-typescale-body-large");
             label.AddToClassList("mv-conteudo__paragraph");
             return label;
@@ -485,7 +502,8 @@ namespace MergulhoVirtual.UI
                 marker.AddToClassList("mv-conteudo__bullet-marker");
                 row.Add(marker);
 
-                var text = new Label(items[i] ?? "") { pickingMode = PickingMode.Ignore };
+                // Link-aware, like the paragraph: see BuildParagraph.
+                var text = new Label(items[i] ?? "") { pickingMode = MdRichText.PickingModeFor(items[i]) };
                 text.AddToClassList("md-typescale-body-large");
                 text.AddToClassList("mv-conteudo__bullet-text");
                 row.Add(text);
@@ -563,7 +581,8 @@ namespace MergulhoVirtual.UI
             }
             callout.Add(head);
 
-            var text = new Label(block.Text) { pickingMode = PickingMode.Ignore };
+            // Link-aware, like the paragraph: see BuildParagraph.
+            var text = new Label(block.Text) { pickingMode = MdRichText.PickingModeFor(block.Text) };
             text.AddToClassList("md-typescale-body-large");
             text.AddToClassList("mv-conteudo__callout-text");
             callout.Add(text);
@@ -583,7 +602,8 @@ namespace MergulhoVirtual.UI
             var quote = new VisualElement { pickingMode = PickingMode.Ignore };
             quote.AddToClassList("mv-conteudo__quote");
 
-            var text = new Label(block.Text) { pickingMode = PickingMode.Ignore };
+            // Link-aware, like the paragraph: see BuildParagraph.
+            var text = new Label(block.Text) { pickingMode = MdRichText.PickingModeFor(block.Text) };
             text.AddToClassList("md-typescale-body-large");
             text.AddToClassList("mv-conteudo__quote-text");
             quote.Add(text);
@@ -632,7 +652,8 @@ namespace MergulhoVirtual.UI
             string caption = vm.CaptionFor(block);
             if (caption != null)
             {
-                var label = new Label(caption) { pickingMode = PickingMode.Ignore };
+                // Link-aware, like the paragraph: see BuildParagraph.
+                var label = new Label(caption) { pickingMode = MdRichText.PickingModeFor(caption) };
                 label.AddToClassList("md-typescale-body-small");
                 label.AddToClassList("mv-conteudo__figure-caption");
                 figure.Add(label);

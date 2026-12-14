@@ -230,6 +230,72 @@ namespace MergulhoVirtual.DesignSystem.Tests
             Assert.That(dropdown.Index, Is.EqualTo(1), "selection unchanged by dismissal");
         }
 
+        /// <summary>
+        /// A long menu opens scrolled to its selection, once, and then leaves the list
+        /// to the user. This is the half of <c>MdMenu.RevealSelected</c> the EditMode
+        /// suite cannot reach (it pins the arithmetic; this pins that the first
+        /// reposition feeds it real geometry and that later ones do not repeat it).
+        ///
+        /// <para>The panel is themeless, so the stylesheet's part is written inline,
+        /// in the same frame as <c>Open</c> and before the first layout pass — exactly
+        /// when <c>PraiasScreen.OpenBeachMenu</c> adds its <c>mv-beach-menu</c> class:
+        /// 56dp rows and a 332dp cap, the beach picker's numbers. The one extra line is
+        /// <c>flexShrink = 0</c> on the content container, which the runtime theme's
+        /// ScrollView rules provide in the app and a themeless panel does not (without
+        /// it the content shrinks to the viewport and nothing is scrollable).</para>
+        /// </summary>
+        [UnityTest]
+        public IEnumerator MdMenu_OpensScrolledToTheSelection_ThenLeavesTheListToTheUser()
+        {
+            var anchor = new VisualElement();
+            yield return Mount(anchor);
+
+            var choices = new string[18];
+            for (int i = 0; i < choices.Length; i++)
+                choices[i] = "Praia " + i;
+            const int selected = 12;
+
+            var menu = MdMenu.Open(anchor, choices, selected, null);
+            var scroll = menu.Root.Q<ScrollView>(className: MdMenu.ScrollClassName);
+            menu.Root.style.maxHeight = 332;
+            scroll.contentContainer.style.flexShrink = 0;
+            scroll.verticalScrollerVisibility = ScrollerVisibility.Hidden;
+            scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+            var items = menu.Root.Query<VisualElement>(className: MdMenu.ItemClassName).ToList();
+            Assert.That(items.Count, Is.EqualTo(18));
+            foreach (var item in items)
+                item.style.height = 56;
+
+            yield return null;
+            yield return null;
+            yield return null;
+
+            var viewport = scroll.contentViewport.worldBound;
+            var row = items[selected].worldBound;
+            Assert.That(viewport.height, Is.GreaterThan(56f).And.LessThan(18 * 56f),
+                "precondition: the list really is taller than the popup");
+            Assert.That(items[selected].ClassListContains(MdMenu.ItemSelectedClassName));
+            Assert.That(scroll.scrollOffset.y, Is.GreaterThan(0f), "the menu did not open at the top");
+            Assert.That(row.yMin, Is.GreaterThanOrEqualTo(viewport.yMin - 0.5f), "selected row: top in view");
+            Assert.That(row.yMax, Is.LessThanOrEqualTo(viewport.yMax + 0.5f), "selected row: bottom in view");
+            Assert.That(row.center.y, Is.EqualTo(viewport.center.y).Within(1.5f), "and centred");
+            Assert.That(menu.Root.resolvedStyle.visibility, Is.EqualTo(Visibility.Visible));
+
+            // The user scrolls back to the top; then something re-lays the popup out
+            // (a width change raises the same GeometryChangedEvent that positions it).
+            scroll.scrollOffset = Vector2.zero;
+            menu.Root.style.minWidth = menu.Root.resolvedStyle.width + 40f;
+            yield return null;
+            yield return null;
+            yield return null;
+
+            Assert.That(scroll.scrollOffset.y, Is.Zero,
+                "a later reposition must not yank the list back to the selection");
+
+            menu.Close();
+            yield return null;
+        }
+
         [UnityTest]
         public IEnumerator MdTopAppBar_NavAndActionClicks_Raise()
         {

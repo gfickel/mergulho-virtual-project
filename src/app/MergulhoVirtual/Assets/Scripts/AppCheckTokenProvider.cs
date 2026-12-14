@@ -28,6 +28,32 @@ public static class AppCheckTokenProvider
 {
     internal static Func<bool, Task<string>> TokenOverride;
 
+    /// <summary>
+    /// Whether a queued job whose token fetch FAILED (the task faulted or was
+    /// cancelled) sends its request anyway, with no App Check header. Read through
+    /// <c>Job.TokenUnavailableReason</c>.
+    ///
+    /// <para>False in a player: prod answers a header-less request with 401, which
+    /// the job cannot tell from a token that was rejected, and two of those file a
+    /// sighting as permanently failed — over nothing worse than the app having
+    /// been opened with no signal. The job reports a connectivity failure instead
+    /// and retries when a token can be had.</para>
+    ///
+    /// <para>True in the editor, because there a faulted fetch has a routine and
+    /// harmless cause: Firebase compiled in but no debug token configured. That
+    /// setup only works against a LAN BACKEND_DEBUG backend BECAUSE the
+    /// header-less request still goes out.</para>
+    ///
+    /// <para>Mutable so a test can exercise the player behaviour from the editor;
+    /// a test that writes it must restore it. Nothing in the app writes it.</para>
+    /// </summary>
+    internal static bool SendWithoutTokenOnFault =
+#if UNITY_EDITOR
+        true;
+#else
+        false;
+#endif
+
     private static readonly object _initLock = new object();
     private static Task _initTask;
 
@@ -35,19 +61,49 @@ public static class AppCheckTokenProvider
     private static void BootstrapOnLoad()
     {
         // Kick init off in the background so the first GetTokenAsync caller
-        // doesn't pay the full latency. Errors surface to whichever caller
-        // awaits the task first.
+        // doesn't pay the full latency. A failure here is not sticky: the next
+        // caller finds the faulted task, discards it and runs init again — see
+        // EnsureInitialized.
         _ = EnsureInitialized();
     }
 
     private static Task EnsureInitialized()
     {
-        if (_initTask != null) return _initTask;
+        Task cached = _initTask;
+        if (IsReusable(cached)) return cached;
         lock (_initLock)
         {
-            if (_initTask == null) _initTask = InitializeAsync();
+            // An init that faulted or was cancelled is thrown away and run again,
+            // not handed back: caching the failure made one bad moment at launch
+            // (no signal, routinely) cost every token request for the life of the
+            // process. A task still in flight IS kept, so concurrent callers share
+            // one run — which also means an init that hangs is never replaced.
+            //
+            // Running InitializeAsync a second time is safe only because a faulted
+            // run is one that never installed the provider factory. In practice a
+            // fault comes from the dependency check (a throw, or a status other
+            // than Available), which is before the factory is set; at the very
+            // latest it is the factory call itself failing. Nothing after a
+            // successful factory call can fault the task, now that the warm-up
+            // fetch which used to follow it runs outside it. So a re-run repeats
+            // only the dependency check and the steps leading up to the factory,
+            // all safe to repeat. Keep it that way: anything added AFTER the
+            // factory is set must not be able to fault this task, or a retry
+            // would install the factory a second time.
+            if (!IsReusable(_initTask))
+            {
+                // Read so the discarded failure counts as observed; nobody may
+                // ever have awaited it (the bootstrap call above does not).
+                _ = _initTask?.Exception;
+                _initTask = InitializeAsync();
+            }
+            return _initTask;
         }
-        return _initTask;
+    }
+
+    private static bool IsReusable(Task initTask)
+    {
+        return initTask != null && !initTask.IsFaulted && !initTask.IsCanceled;
     }
 
     private static async Task InitializeAsync()
@@ -85,7 +141,17 @@ public static class AppCheckTokenProvider
         // provider instead — the device prints a debug token to logcat on first
         // run; register it in Firebase Console → App Check → Manage debug tokens.
         // Release builds (installed from Play) use real Play Integrity.
-        if (Debug.isDebugBuild)
+        // MV_APPCHECK_DEBUG_PROVIDER is a sideloaded RELEASE build (`make
+        // apk-sideload`): no development watermark or debug overlay, but it is
+        // still not PLAY_RECOGNIZED, so it keeps the debug provider too. The
+        // define is passed per build via extraScriptingDefines, never persisted
+        // in ProjectSettings, so a plain `make apk DEV=0` stays Play Integrity.
+#if MV_APPCHECK_DEBUG_PROVIDER
+        const bool useDebugProvider = true;
+#else
+        var useDebugProvider = Debug.isDebugBuild;
+#endif
+        if (useDebugProvider)
             FirebaseAppCheck.SetAppCheckProviderFactory(DebugAppCheckProviderFactory.Instance);
         else
             FirebaseAppCheck.SetAppCheckProviderFactory(PlayIntegrityProviderFactory.Instance);
@@ -95,10 +161,15 @@ public static class AppCheckTokenProvider
         FirebaseAppCheck.SetAppCheckProviderFactory(DebugAppCheckProviderFactory.Instance);
 #endif
 
-        // Force a token fetch up-front to warm the SDK cache and surface
-        // provider-init failures while we still have logs in front of us
-        // rather than mid-upload from a queued ReportSightingJob.
-        await FirebaseAppCheck.DefaultInstance.GetAppCheckTokenAsync(false);
+        // Fetch a token up-front to warm the SDK cache and surface provider
+        // failures while we still have logs in front of us rather than mid-upload
+        // from a queued ReportSightingJob. Deliberately NOT awaited: this fetch
+        // needs the network, and as part of the cached init task it turned
+        // "launched offline" into an init that stayed faulted for the whole
+        // process. It also keeps the factory call above the last thing that can
+        // fault this task, which is what makes re-running init safe — see
+        // EnsureInitialized.
+        _ = WarmUpAsync();
 #else
         // Firebase not installed yet. Init is a no-op and GetTokenAsync
         // returns null so the rest of the app keeps compiling and running
@@ -106,6 +177,27 @@ public static class AppCheckTokenProvider
         await Task.CompletedTask;
 #endif
     }
+
+#if FIREBASE_APPCHECK_ENABLED
+    /// <summary>
+    /// The fire-and-forget warm-up fetch started at the end of init. It catches
+    /// everything, so the discarded task can never fault — nothing reaches the
+    /// unobserved-task handler and nothing reaches the init task. As everywhere
+    /// in this file, only the exception's class is recorded.
+    /// </summary>
+    private static async Task WarmUpAsync()
+    {
+        try
+        {
+            await FirebaseAppCheck.DefaultInstance.GetAppCheckTokenAsync(false);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[AppCheck] warm-up token fetch failed: " + e.GetType().Name);
+            Diag.Event("appcheck_fail", "stage", "warmup", "class", e.GetType().Name);
+        }
+    }
+#endif
 
 #if FIREBASE_APPCHECK_ENABLED && UNITY_EDITOR
     /// <summary>
@@ -145,9 +237,29 @@ public static class AppCheckTokenProvider
         if (TokenOverride != null) return await TokenOverride(forceRefresh);
 
 #if FIREBASE_APPCHECK_ENABLED
-        await EnsureInitialized();
-        var result = await FirebaseAppCheck.DefaultInstance.GetAppCheckTokenAsync(forceRefresh);
-        return result.Token;
+        // Field diagnostics records THAT a token could not be obtained and the
+        // class of the failure — never the exception message (it can quote a
+        // server response) and never, under any circumstances, a token.
+        try
+        {
+            await EnsureInitialized();
+        }
+        catch (Exception e)
+        {
+            Diag.Event("appcheck_fail", "stage", "init", "class", e.GetType().Name);
+            throw;
+        }
+
+        try
+        {
+            var result = await FirebaseAppCheck.DefaultInstance.GetAppCheckTokenAsync(forceRefresh);
+            return result.Token;
+        }
+        catch (Exception e)
+        {
+            Diag.Event("appcheck_fail", "stage", "token", "class", e.GetType().Name, "refresh", forceRefresh);
+            throw;
+        }
 #else
         await EnsureInitialized();
         return null;

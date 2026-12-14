@@ -386,7 +386,7 @@ itself and an inherited value would be overwritten. The device list comes from
 ([Assets/Scripts/UI/UiToolkit/DesktopReviewMode.cs](src/app/MergulhoVirtual/Assets/Scripts/UI/UiToolkit/DesktopReviewMode.cs)),
 which already existed but only drove a runtime hotkey picker in a Windows review build —
 **no screen had ever been rendered at those sizes headlessly**. Output goes to
-`.shots-devices/<preset>/`, gitignored on the same rule as `.shots/` and `.arsim/`.
+`.shots-devices/<preset>/`, gitignored on the same rule as `.shots/`.
 
 | Preset | dp | Safe-area top / bottom | What it is |
 |---|---|---|---|

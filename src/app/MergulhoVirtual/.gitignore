@@ -133,3 +133,9 @@ InitTestScene*.unity*
 *_BurstDebugInformation_DoNotShip/
 *_BackUpThisFolder_ButDontShipItWithYourGame/
 *.symbols.zip
+
+# Written by Assets/Editor/BuildInfoStamp.cs for the duration of a headless build
+# (commit stamp for the field-diagnostics header) and removed right after; ignored
+# so a build that is killed mid-way cannot leave the working tree dirty.
+/[Aa]ssets/Resources/build_info.txt
+/[Aa]ssets/Resources/build_info.txt.meta

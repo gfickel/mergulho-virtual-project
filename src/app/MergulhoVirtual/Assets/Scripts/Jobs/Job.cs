@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -57,10 +58,97 @@ public abstract class Job
 
     public virtual bool RequiresNetwork => true;
 
+    /// <summary>
+    /// Which due job the queue runs first: the highest priority wins, FIFO among
+    /// equals. Everything a user is waiting on stays at 0; background housekeeping
+    /// (<see cref="DiagnosticsUploadJob"/>) goes below it, so a backlog of
+    /// diagnostics can never sit in front of a sighting upload. It decides only
+    /// which job STARTS next — a job already running is never interrupted.
+    /// </summary>
+    public virtual int Priority => 0;
+
     public abstract IEnumerator Execute(Action<JobResult> setResult);
 
     protected internal abstract string SerializeData();
     protected internal abstract void DeserializeData(string data);
+
+    /// <summary>
+    /// What a non-success HTTP status means for a job that authenticates with an
+    /// App Check token, shared by <see cref="ReportSightingJob"/> and
+    /// <see cref="DiagnosticsUploadJob"/> so the two cannot drift apart.
+    ///
+    /// <para>The first 401 is almost always a token that aged past its hour while
+    /// the job waited: it is transient and sets <paramref name="tokenRefreshAttempted"/>,
+    /// which the job persists and passes to the next attempt as
+    /// <c>forceRefresh</c>. A 401 after that means a freshly minted token was
+    /// refused — permanent. 5xx, 408, 429 and "no status at all" are transient;
+    /// every other status is permanent.</para>
+    ///
+    /// <para>Keyed on the flag and NOT on <see cref="AttemptCount"/>, which also
+    /// counts connection errors — see <see cref="ReportSightingJob.TokenRefreshAttempted"/>.</para>
+    /// </summary>
+    protected internal static JobResult ClassifyHttpFailure(long responseCode, ref bool tokenRefreshAttempted)
+    {
+        if (responseCode == 401)
+        {
+            if (tokenRefreshAttempted) return JobResult.PermanentFailure;
+            tokenRefreshAttempted = true;
+            return JobResult.TransientFailure;
+        }
+
+        if (responseCode >= 500 || responseCode == 408 || responseCode == 429 || responseCode == 0)
+            return JobResult.TransientFailure;
+
+        return JobResult.PermanentFailure;
+    }
+
+    /// <summary>
+    /// Why a job must not send its request given how its App Check token fetch
+    /// ended, or null when it may go ahead. Shared by <see cref="ReportSightingJob"/>
+    /// and <see cref="DiagnosticsUploadJob"/> for the same reason as
+    /// <see cref="ClassifyHttpFailure"/>. Call it only once the task has completed.
+    ///
+    /// <para><b>A fetch that FAILED is not a token the server refused.</b> Sending
+    /// anyway uploads the whole file with no header, prod answers 401 "missing
+    /// header", and <see cref="ClassifyHttpFailure"/> cannot tell that from "token
+    /// rejected" — so two attempts made while Firebase could not mint a token (the
+    /// app was launched with no signal, say) filed a perfectly good sighting as
+    /// permanently failed. The caller reports the returned reason as a
+    /// connectivity transient instead and leaves its 401 bookkeeping alone.</para>
+    ///
+    /// <para>A task that ran to completion with a null token is a different thing
+    /// and is always allowed through: that is Firebase not being compiled in, the
+    /// supported way to run against a BACKEND_DEBUG backend.</para>
+    ///
+    /// <para>Only the exception's type name is reported, never its message, which
+    /// can quote a server response.</para>
+    /// </summary>
+    protected internal static string TokenUnavailableReason(Task tokenTask)
+    {
+        if (tokenTask.Status == TaskStatus.RanToCompletion) return null;
+        if (AppCheckTokenProvider.SendWithoutTokenOnFault) return null;
+
+        // Reading Exception also marks it observed, so the failed fetch cannot
+        // resurface later as an unobserved-task error.
+        Exception cause = tokenTask.Exception?.GetBaseException();
+        return "app check token unavailable: " +
+               (cause != null ? cause.GetType().Name : nameof(TaskCanceledException));
+    }
+
+    /// <summary>
+    /// <see cref="Job.LastError"/> text for a response that came back as an HTTP
+    /// success but is not what the endpoint answers — the status plus the start of
+    /// the body on one line, which is normally enough to recognise a captive
+    /// portal or a proxy's error page.
+    /// </summary>
+    protected internal static string DescribeUnexpectedResponse(long responseCode, string body)
+    {
+        const int maxBodyChars = 80;
+        string head = body ?? "";
+        if (head.Length > maxBodyChars) head = head.Substring(0, maxBodyChars);
+        head = head.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return $"unexpected response: {responseCode} {head}".TrimEnd();
+    }
 
     /// <summary>
     /// What <see cref="Send"/> decided about a request, read by the caller before
@@ -70,7 +158,9 @@ public abstract class Job
     /// </summary>
     protected sealed class RequestOutcome
     {
-        /// <summary>True when the watchdog gave up and called <c>Abort()</c>.</summary>
+        /// <summary>True when the watchdog gave up and called <c>Abort()</c>, or
+        /// when the request could not be started at all — either way there is no
+        /// server answer in <see cref="UnityWebRequest.result"/> to read.</summary>
         public bool Aborted;
 
         /// <summary>Human-readable reason, suitable for <see cref="Job.LastError"/>.</summary>
@@ -126,11 +216,36 @@ public abstract class Job
         float lastProgressAt = startedAt;
         ulong lastBytes = 0;
 
-        req.SendWebRequest();
+        // SendWebRequest can throw synchronously (InvalidOperationException for an
+        // insecure http:// URL in a non-development build, for one). This method
+        // is a nested coroutine that Unity pumps itself, outside the try/catch
+        // JobQueue.RunJob puts around the job's own MoveNext — a throw here would
+        // terminate the queue's run loop with `running` stuck true. So it is
+        // caught here and handed back like any other request that produced no
+        // server answer.
+        try
+        {
+            req.SendWebRequest();
+        }
+        catch (Exception e)
+        {
+            outcome.Aborted = true;
+            outcome.Reason = "send failed: " + e.GetType().Name + ": " + e.Message;
+            yield break;
+        }
 
         while (!req.isDone)
         {
             yield return null;
+
+            // Re-checked before the clocks are read, not only at the top of the
+            // loop: the frame that just passed can be arbitrarily long. Both clocks
+            // keep running while the app is in the background, so a user who
+            // submits, switches away and returns ten minutes later resumes here
+            // with the upload long finished AND both deadlines long past — and the
+            // completed 201 used to be reported as a watchdog abort, uploading the
+            // whole photo a second time.
+            if (req.isDone) break;
 
             // realtimeSinceStartup, never Time.time: Time.time is scaled by
             // Time.timeScale, so a paused or slowed game would stretch or freeze

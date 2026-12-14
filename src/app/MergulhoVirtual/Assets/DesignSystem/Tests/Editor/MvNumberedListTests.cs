@@ -54,6 +54,47 @@ namespace MergulhoVirtual.DesignSystem.Tests
             Assert.That(Texts(list), Is.EqualTo(new[] { "a", "b" }), "renumbering must not lose the text");
         }
 
+        /// <summary>
+        /// UI Toolkit opens an <c>&lt;a href&gt;</c> from a pointer-up callback on the
+        /// label, which only runs when the label can be the pointer target — so an
+        /// item whose text carries a link is pickable, and one that does not stays
+        /// <see cref="PickingMode.Ignore"/> like every other part of the row.
+        /// </summary>
+        [Test]
+        public void ItemText_IsPickableOnlyWhenItCarriesALink()
+        {
+            var list = new MvNumberedList();
+            list.SetItems(new[]
+            {
+                "Leia em <a href=\"https://mergulhovirtual.dev\"><u>mergulhovirtual.dev</u></a>.",
+                "Mantenha <b>distância</b>.",
+            });
+
+            var texts = list.Query<Label>(className: MvNumberedList.TextClassName).ToList();
+            Assert.That(texts[0].pickingMode, Is.EqualTo(PickingMode.Position), "the linked item");
+            Assert.That(texts[1].pickingMode, Is.EqualTo(PickingMode.Ignore), "the plain item");
+
+            // Nothing else in the row became a target: the tap that misses the label
+            // must still fall through to whatever the list sits on.
+            Assert.That(list.pickingMode, Is.EqualTo(PickingMode.Ignore));
+            foreach (var item in list.Query<VisualElement>(className: MvNumberedList.ItemClassName).ToList())
+                Assert.That(item.pickingMode, Is.EqualTo(PickingMode.Ignore));
+            foreach (var number in list.Query<Label>(className: MvNumberedList.NumberClassName).ToList())
+                Assert.That(number.pickingMode, Is.EqualTo(PickingMode.Ignore));
+        }
+
+        [Test]
+        public void MdRichText_HasLink_MatchesOnlyTheLinkTag()
+        {
+            Assert.That(MdRichText.HasLink("a <a href=\"https://x.dev\"><u>x</u></a> b"), Is.True);
+            Assert.That(MdRichText.HasLink("<b>forte</b> e <u>sublinhado</u>"), Is.False);
+            Assert.That(MdRichText.HasLink("<noparse><</noparse>a href=\"https://x.dev\">"), Is.False,
+                "an author-typed tag arrives with its `<` neutralised and is literal text");
+            Assert.That(MdRichText.HasLink(""), Is.False);
+            Assert.That(MdRichText.HasLink(null), Is.False);
+            Assert.That(MdRichText.PickingModeFor(null), Is.EqualTo(PickingMode.Ignore));
+        }
+
         [Test]
         public void SetItems_ReplacesRatherThanAppends()
         {

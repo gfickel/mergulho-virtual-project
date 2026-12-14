@@ -135,16 +135,33 @@ public static class WindowsReviewBuild
                   $"  backend: {PlayerSettings.GetScriptingBackend(NamedBuildTarget.Standalone)}\n" +
                   $"  defines: {PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.Standalone)}");
 
-        var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+        // MV_BUILD_DIAGNOSTICS=1 adds MV_DIAGNOSTICS, the same optional flag
+        // AndroidBuilder takes (`make win-build DIAGNOSTICS=1`). Off by default —
+        // and, today, redundant: this is a Development build, and the field
+        // recorder is on in every development build regardless. The flag is here
+        // so it keeps meaning the same thing if this ever becomes a release build.
+        var diagnosticsFlag = Environment.GetEnvironmentVariable("MV_BUILD_DIAGNOSTICS");
+        bool diagnostics = !string.IsNullOrWhiteSpace(diagnosticsFlag) &&
+                           diagnosticsFlag.Trim() != "0" &&
+                           !diagnosticsFlag.Trim().Equals("false", StringComparison.OrdinalIgnoreCase);
+        if (diagnostics) Debug.Log("[WindowsReviewBuild] MV_DIAGNOSTICS define added for this build.");
+
+        BuildReport report;
+        // Stamps the commit for the diagnostics header; removed again afterwards.
+        using (BuildInfoStamp.Write())
         {
-            scenes = new[] { ScenePath },
-            locationPathName = output,
-            target = BuildTarget.StandaloneWindows64,
-            targetGroup = BuildTargetGroup.Standalone,
-            // Development keeps Player.log and the profiler, which the "hand the
-            // designer this list" instructions in the doc ask bug reports to attach.
-            options = BuildOptions.Development,
-        });
+            report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = output,
+                target = BuildTarget.StandaloneWindows64,
+                targetGroup = BuildTargetGroup.Standalone,
+                // Development keeps Player.log and the profiler, which the "hand the
+                // designer this list" instructions in the doc ask bug reports to attach.
+                options = BuildOptions.Development,
+                extraScriptingDefines = diagnostics ? new[] { "MV_DIAGNOSTICS" } : null,
+            });
+        }
 
         var summary = report.summary;
         if (summary.result != BuildResult.Succeeded)

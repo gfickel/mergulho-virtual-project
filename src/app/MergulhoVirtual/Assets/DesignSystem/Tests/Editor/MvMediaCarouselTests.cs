@@ -33,6 +33,22 @@ namespace MergulhoVirtual.DesignSystem.Tests
         }
 
         [Test]
+        public void FlingInterval_IsOneMs_SoNo90HzFrameIsEverTooEarlyToAdvanceTheFling()
+        {
+            // The second thing the strip's ScrollView has to be told from code. A fling is
+            // advanced from a scheduled callback whose gate has no phase accumulator (it
+            // restarts its clock on each actual fire), so the stock 16 ms is satisfied only
+            // in whole frames: at 90 Hz the 11.1 ms frame is "too early" and the strip
+            // coasts at 45 Hz — half of all presented frames repeat the previous offset.
+            // 1 ms fires on every panel tick at any refresh rate and costs nothing idle,
+            // because PostPointerUpAnimation pauses itself as soon as velocity is zero.
+            var scroll = new MvMediaCarousel().Q<ScrollView>();
+            Assert.That(scroll.elasticAnimationIntervalMs, Is.EqualTo(1L));
+            Assert.That(new ScrollView().elasticAnimationIntervalMs, Is.EqualTo(16L),
+                "the stock default this overrides — if Unity ever fixes the cadence, revisit");
+        }
+
+        [Test]
         public void SetItems_BuildsOneCardPerItem()
         {
             var carousel = new MvMediaCarousel();

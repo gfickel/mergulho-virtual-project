@@ -361,6 +361,144 @@ public static class UiServiceAdapters
         void OnSpeciesSelected(string speciesKey) => SpeciesSelected?.Invoke(speciesKey);
     }
 
+    /// <summary>
+    /// <see cref="ArViewModeController"/> behind the UI layer's
+    /// <see cref="IArViewMode"/>. The <c>ArViewMode</c> enum stops here: the
+    /// Mergulho HUD sees one bool, "free walk on or off".
+    ///
+    /// <para>Null-tolerant like <see cref="ArSelectionAdapter"/>: with no
+    /// controller in the scene <see cref="FreeWalk"/> is false, the setter does
+    /// nothing and the event never fires. (The host goes one step further and
+    /// does not hand such an adapter to the ViewModel, so the HUD hides the
+    /// toggle instead of showing one that cannot work.)</para>
+    ///
+    /// <para>The controller applies and persists the mode itself; nothing is
+    /// stored on this side.</para>
+    /// </summary>
+    public sealed class ArViewModeAdapter : IArViewMode, IDisposable
+    {
+        readonly ArViewModeController source;
+
+        public ArViewModeAdapter(ArViewModeController source)
+        {
+            this.source = source;
+            if (source != null) source.ModeChanged += OnModeChanged;
+        }
+
+        public bool FreeWalk => source != null && source.Mode == ArViewMode.FreeWalk;
+
+        public event Action Changed;
+
+        public void SetFreeWalk(bool value)
+        {
+            if (source != null) source.SetMode(value ? ArViewMode.FreeWalk : ArViewMode.SeaLocked);
+        }
+
+        public void Dispose()
+        {
+            if (source != null) source.ModeChanged -= OnModeChanged;
+        }
+
+        void OnModeChanged() => Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// <see cref="BeachSharkSpawner"/> behind the UI layer's
+    /// <see cref="IArAnimalCall"/> — the Mergulho HUD's "Chamar tubarões" chip.
+    /// Where the animals go and how they get there stays in the spawner; one
+    /// call and its yes/no answer are all that cross.
+    ///
+    /// <para>Null-tolerant like <see cref="ArViewModeAdapter"/>: with no spawner
+    /// in the scene <see cref="CallAnimals"/> does nothing and answers false.
+    /// (The host goes one step further and does not hand such an adapter to the
+    /// ViewModel, so the HUD hides the chip instead of showing one that cannot
+    /// work.)</para>
+    ///
+    /// <para>Nothing is subscribed and nothing is stored on this side, so there
+    /// is nothing to dispose.</para>
+    /// </summary>
+    public sealed class ArAnimalCallAdapter : IArAnimalCall
+    {
+        readonly BeachSharkSpawner source;
+
+        public ArAnimalCallAdapter(BeachSharkSpawner source)
+        {
+            this.source = source;
+        }
+
+        public bool CallAnimals() => source != null && source.CallAnimals();
+    }
+
+    /// <summary>
+    /// The field "flight recorder" (the static <see cref="Diag"/> facade) behind
+    /// the UI layer's <see cref="IDiagnostics"/> — what the tester-build
+    /// "Reportar problema" button and sheet talk to. See CLAUDE.md, "Field
+    /// diagnostics (tester builds)".
+    ///
+    /// <para>A straight pass-through: <see cref="Diag"/> is already safe to call
+    /// in a build that does not record (every member returns at once), so there
+    /// is no null case to tolerate here. The one thing that is mapped is
+    /// <see cref="DiagStatus"/> → <see cref="DiagnosticsStatus"/>, field for
+    /// field, so no recorder type crosses the assembly boundary.</para>
+    ///
+    /// <para><see cref="Diag.Changed"/> is a STATIC event, so the subscription
+    /// taken in the constructor outlives everything unless <see cref="Dispose"/>
+    /// drops it — the host disposes this with the other adapters.</para>
+    /// </summary>
+    public sealed class DiagnosticsAdapter : IDiagnostics, IDisposable
+    {
+        bool disposed;
+
+        public DiagnosticsAdapter()
+        {
+            Diag.Changed += OnChanged;
+        }
+
+        public bool IsAvailable => Diag.IsRecording;
+
+        public string TesterName
+        {
+            get => Diag.TesterName;
+            set => Diag.TesterName = value;
+        }
+
+        public event Action Changed;
+
+        public bool BeginReport(Action<string> onReady) => Diag.BeginReport(onReady);
+
+        public void SubmitReport(string note) => Diag.SubmitReport(note);
+
+        public void CancelReport() => Diag.CancelReport();
+
+        public DiagnosticsStatus GetStatus()
+        {
+            DiagStatus status = Diag.GetStatus();
+            return new DiagnosticsStatus
+            {
+                FilesWaiting = status.FilesWaiting,
+                FilesSent = status.FilesSent,
+                BytesOnDisk = status.BytesOnDisk,
+                JobsQueued = status.JobsQueued,
+                LastUploadOk = status.LastUploadOk,
+                LastUploadUtc = status.LastUploadUtc,
+                UploadsSuspended = status.UploadsSuspended,
+            };
+        }
+
+        public void SendNow() => Diag.SendNow();
+
+        public void ShareArchive(Action<bool, string> done) => Diag.ShareArchive(done);
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            Diag.Changed -= OnChanged;
+        }
+
+        void OnChanged() => Changed?.Invoke();
+    }
+
     public sealed class ActiveBeachAdapter : IActiveBeach, IDisposable
     {
         readonly GPSHandler gps;
@@ -728,6 +866,10 @@ public static class UiServiceAdapters
         readonly Camera camera;
         readonly Transform turntable;
 
+        /// <summary>The turntable's local rotation as the scene authored it, captured
+        /// once so every <see cref="Show"/> can start from it — see there.</summary>
+        readonly Quaternion turntableRestRotation;
+
         /// <summary>The RenderTexture asset serialized on the camera. Never rendered
         /// into — it is only the descriptor template and the thing to restore on the
         /// way out, so the scene is left as the builder made it.</summary>
@@ -762,6 +904,7 @@ public static class UiServiceAdapters
 
             camera = rig.GetComponentInChildren<Camera>(true);
             turntable = FindDescendant(rig.transform, TurntableName);
+            if (turntable != null) turntableRestRotation = turntable.localRotation;
             if (camera != null) authoredTarget = camera.targetTexture;
 
             if (camera == null || turntable == null)
@@ -780,6 +923,13 @@ public static class UiServiceAdapters
         public bool Show(string speciesKey)
         {
             if (!IsAvailable || string.IsNullOrEmpty(speciesKey)) return false;
+
+            // The turntable is shared by every species and Rotate() only ever adds
+            // to it, so a species spun tail-on left the NEXT one opened (or the same
+            // one again) tail-on too. Each show starts from the authored pose. Done
+            // before the model is mounted: CenterAndFit measures world bounds, so it
+            // must see the orientation the user is about to.
+            turntable.localRotation = turntableRestRotation;
 
             var animal = Resources.Load<AnimalDef>("Animals/" + speciesKey);
             if (animal == null || animal.prefab == null)

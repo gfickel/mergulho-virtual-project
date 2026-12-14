@@ -5,22 +5,21 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 
 /// <summary>
-/// Builds the beach AR drift-mitigation stack into the active scene:
+/// Builds the beach AR wave-drift mitigation into the active scene:
 ///
 ///   ARStabilization (scene root)
-///     ├ StillnessDetector        — IMU "is the phone physically still?"
-///     ├ SpuriousMotionGate       — cancels wave-induced phantom translation
-///     ├ GnssProvider             — raw Android GNSS (falls back to Input.location)
-///     ├ GpsArKalmanFusion        — GPS↔AR Kalman drift estimate + heading calib
-///     └ ArStabilizationController— glue (applies the drift correction)
+///     ├ StillnessDetector     — IMU "is the phone physically still?"
+///     ├ SpuriousMotionGate    — while still, cancels phantom camera translation
+///     ├ ArViewModeController  — SeaLocked (rotation-only) / FreeWalk switch
+///     └ ArRotationHealthLog   — dev-build log: ARCore rotation vs IMU rotation
 ///
 /// Idempotent: prompts to replace the root if it already exists. All references
-/// are wired via SerializedObject — no Inspector dragging needed.
+/// are wired via SerializedObject — no Inspector dragging needed. The last two
+/// components need no wiring: they read the rig from the sibling gate.
 ///
 /// NOTE: re-running this REPLACES the components, so every tunable goes back to
-/// its code default. It also no longer builds any UI — the on-beach "AJUSTE AR"
-/// tuning panel (ScreenUI/MainScreen/ArTuning) and its JSON persistence were
-/// removed on 2026-09-29. Parameters are set on the components in the Inspector.
+/// its code default. Parameters are set on the components in the Inspector;
+/// there is no on-device tuning UI.
 /// </summary>
 public static class ArStabilizationBuilder
 {
@@ -61,22 +60,14 @@ public static class ArStabilizationBuilder
         var root = new GameObject("ARStabilization");
         var stillness = root.AddComponent<StillnessDetector>();
         var gate = root.AddComponent<SpuriousMotionGate>();
-        var gnss = root.AddComponent<GnssProvider>();
-        var fusion = root.AddComponent<GpsArKalmanFusion>();
-        var controller = root.AddComponent<ArStabilizationController>();
 
         Wire(gate, "stillness", stillness);
         Wire(gate, "xrOrigin", xrOrigin);
         Wire(gate, "arCamera", arCamera);
 
-        Wire(fusion, "arCamera", arCamera);
-        Wire(fusion, "xrOrigin", xrOrigin);
-        Wire(fusion, "gnss", gnss);
-
-        Wire(controller, "stillness", stillness);
-        Wire(controller, "gate", gate);
-        Wire(controller, "gnss", gnss);
-        Wire(controller, "fusion", fusion);
+        // No wiring: both resolve the rig from the sibling gate at runtime.
+        root.AddComponent<ArViewModeController>();
+        root.AddComponent<ArRotationHealthLog>();
 
         Selection.activeGameObject = root;
         EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());

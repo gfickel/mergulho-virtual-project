@@ -208,6 +208,7 @@ public class JobQueue : MonoBehaviour
         if (!typeFactories.ContainsKey("HttpPost")) RegisterType<HttpPostJob>();
         if (!typeFactories.ContainsKey("FileDownload")) RegisterType<FileDownloadJob>();
         if (!typeFactories.ContainsKey("ReportSighting")) RegisterType<ReportSightingJob>();
+        if (!typeFactories.ContainsKey(DiagnosticsUploadJob.JobType)) RegisterType<DiagnosticsUploadJob>();
 
         // Create the directories BEFORE latching `initialized`. Latching first
         // cached a broken init as a successful one: every later Directory.GetFiles
@@ -307,7 +308,8 @@ public class JobQueue : MonoBehaviour
 
     /// <summary>
     /// Read-only view of everything still queued, in the order the loop will run
-    /// it (FIFO). Each <see cref="JobRecord"/> carries the envelope fields plus a
+    /// it (FIFO within a <see cref="Job.Priority"/>; within one type, which is how
+    /// every caller filters, that is plain FIFO). Each <see cref="JobRecord"/> carries the envelope fields plus a
     /// detachable copy of the job's payload, so a feed can render "which sighting,
     /// when, what state" without touching the live job — see
     /// <see cref="JobRecord.Snapshot{T}"/>.
@@ -367,6 +369,45 @@ public class JobQueue : MonoBehaviour
             }
         }
         return records;
+    }
+
+    /// <summary>
+    /// Deletes every permanently-failed job of <paramref name="type"/> from
+    /// <c>jobs/failed/</c> and returns how many went.
+    ///
+    /// <para>For job types whose owner keeps its own record of what still needs
+    /// doing and so has no use for the failed envelope — field diagnostics
+    /// re-derives its upload list from the files on disk. Left alone, those
+    /// envelopes would pile up (every upload is a 404 until the endpoint is
+    /// deployed) and <see cref="ListFailed"/>, which reads the whole directory on
+    /// every call, would slow the sightings feed down with them.</para>
+    /// </summary>
+    public int PurgeFailed(string type)
+    {
+        if (string.IsNullOrEmpty(type)) return 0;
+        EnsureInitialized();
+        if (!initialized) return 0;
+
+        int removed = 0;
+        string[] paths;
+        try { paths = Directory.GetFiles(failedDir, "*.json"); }
+        catch (Exception) { return 0; }
+
+        foreach (var path in paths)
+        {
+            try
+            {
+                var env = JsonUtility.FromJson<JobEnvelope>(File.ReadAllText(path));
+                if (env.type != type) continue;
+                File.Delete(path);
+                removed++;
+            }
+            catch (Exception)
+            {
+                // Unreadable or locked: not ours to judge, leave it.
+            }
+        }
+        return removed;
     }
 
     /// <summary>
@@ -548,14 +589,19 @@ public class JobQueue : MonoBehaviour
     {
         DateTime now = DateTime.UtcNow;
         bool online = IsOnline();
+        // Highest Priority among the due jobs, FIFO among equals. Every job a user
+        // is waiting on has priority 0, so for them this is the plain FIFO it always
+        // was; only DiagnosticsUploadJob sits below, which is what keeps a backlog
+        // of diagnostics from ever being picked ahead of a due sighting.
+        Job best = null;
         for (int i = 0; i < pending.Count; i++)
         {
             var j = pending[i];
             if (j.NextAttemptAtUtc > now) continue;
             if (j.RequiresNetwork && !online) continue;
-            return j;
+            if (best == null || j.Priority > best.Priority) best = j;
         }
-        return null;
+        return best;
     }
 
     private bool IsOnline()
@@ -657,6 +703,7 @@ public class JobQueue : MonoBehaviour
                 pending.Remove(job);
                 TryDeleteJobFile(pendingDir, job.Id);
                 Debug.Log($"JobQueue: job {job.Id} ({job.Type}) succeeded after {job.AttemptCount} attempt(s).");
+                Diag.Event("job_done", "type", job.Type, "result", "success", "attempts", job.AttemptCount);
                 RaiseJobCompleted(job.Id, JobResult.Success);
                 break;
 
@@ -677,6 +724,9 @@ public class JobQueue : MonoBehaviour
                     Debug.LogError($"JobQueue: could not archive job {job.Id} to failed/; leaving jobs/{job.Id}.json in place so the next launch can still see it.");
                 }
                 Debug.LogWarning($"JobQueue: job {job.Id} ({job.Type}) permanently failed: {job.LastError}");
+                // Type, outcome, attempts and the last error only — never the payload.
+                Diag.Event("job_done", "type", job.Type, "result", "permanent_failure",
+                    "attempts", job.AttemptCount, "err", job.LastError ?? "");
                 RaiseJobCompleted(job.Id, JobResult.PermanentFailure);
                 break;
 
@@ -704,6 +754,9 @@ public class JobQueue : MonoBehaviour
                 }
                 job.NextAttemptAtUtc = DateTime.UtcNow + delay;
                 TryWriteJob(pendingDir, job);
+                Diag.Event("job_retry", "type", job.Type, "attempts", job.AttemptCount,
+                    "network", job.LastFailureWasNetwork, "err", job.LastError ?? "",
+                    "retry_in_s", delay.TotalSeconds);
                 Debug.Log($"JobQueue: job {job.Id} ({job.Type}) transient failure (attempt {job.AttemptCount}, {(job.LastFailureWasNetwork ? "network" : "server")}), retrying at {job.NextAttemptAtUtc:O}. Error: {job.LastError}");
                 break;
         }

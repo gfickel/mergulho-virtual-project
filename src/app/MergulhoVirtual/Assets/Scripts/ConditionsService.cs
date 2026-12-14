@@ -39,6 +39,16 @@ public class ConditionsService : MonoBehaviour
     /// </summary>
     public event Action FetchStateChanged;
 
+    /// <summary>
+    /// Seconds before an Open-Meteo request gives up. Without one a half-open
+    /// socket never completes: the fetch coroutine waits on <c>isDone</c> forever,
+    /// <see cref="IsFetching"/> stays true, the refresh loop is dead behind it, and
+    /// <see cref="Refresh()"/> — the retry button — returns early because a fetch
+    /// is "in flight". A timeout ends as an ordinary request error, which the
+    /// failure path below already handles.
+    /// </summary>
+    const int RequestTimeoutSeconds = 20;
+
     Coroutine refreshLoop;
     string activeBeach;
 
@@ -74,14 +84,46 @@ public class ConditionsService : MonoBehaviour
             return;
         }
 
-        var cached = LoadCache(targetBeach);
-        if (cached != null)
-        {
-            CurrentConditions = cached;
-            ConditionsChanged?.Invoke(cached);
-        }
+        // This is also reached for the SAME beach when only the loop needs
+        // restarting (re-enable). What is in memory for it is at least as fresh
+        // as its cache file, and must not be dropped if that file is missing.
+        var known = CurrentConditions != null && CurrentConditions.beachName == targetBeach
+            ? CurrentConditions
+            : LoadCache(targetBeach);
+        ShowCachedOrClear(known);
 
         refreshLoop = StartCoroutine(RefreshLoop(targetBeach));
+    }
+
+    /// <summary>
+    /// What the service holds the moment the active beach changes, before the new
+    /// beach's fetch has answered: the snapshot already known for it (in practice
+    /// its cache file), or NOTHING when there is none.
+    ///
+    /// <para>It used to assign only when a cache entry existed. With none, the
+    /// previous beach's conditions stayed on screen — under a "Hoje" heading that
+    /// names no beach — and because the value was non-null, a fetch that then
+    /// failed could never surface as the offline/error state. Null is the honest
+    /// answer, and consumers already render it as "nothing yet".</para>
+    ///
+    /// <para><see cref="LastFetchFailed"/> is cleared for the same reason: it
+    /// describes the previous beach's last attempt, and null + failed is exactly
+    /// what consumers show as an error — which would be claiming a failure for a
+    /// beach nobody has tried to fetch yet. <see cref="IsFetching"/> goes false
+    /// because the caller has just stopped whatever fetch was running; the new
+    /// loop raises it again as its first action. The snapshot is assigned BEFORE
+    /// the flags so that no notification exposes a half-updated pair.</para>
+    ///
+    /// <para>Separate from <see cref="OnPlaceChanged"/> so the transition can be
+    /// tested without starting a coroutine that talks to the network.</para>
+    /// </summary>
+    internal void ShowCachedOrClear(ConditionsSnapshot known)
+    {
+        // Nothing before and nothing now is not a change worth announcing.
+        bool changed = known != null || CurrentConditions != null;
+        CurrentConditions = known;
+        SetFetchState(false, false);
+        if (changed) ConditionsChanged?.Invoke(known);
     }
 
     /// <summary>
@@ -109,7 +151,9 @@ public class ConditionsService : MonoBehaviour
         refreshLoop = StartCoroutine(RefreshLoop(activeBeach));
     }
 
-    void SetFetchState(bool fetching, bool failed)
+    // internal (not private) only so a test can put the service in the
+    // "previous beach's fetch failed" state without a network.
+    internal void SetFetchState(bool fetching, bool failed)
     {
         if (IsFetching == fetching && LastFetchFailed == failed) return;
         IsFetching = fetching;
@@ -168,18 +212,26 @@ public class ConditionsService : MonoBehaviour
         string lonStr = lon.ToString("F4", CultureInfo.InvariantCulture);
         string latStr = lat.ToString("F4", CultureInfo.InvariantCulture);
 
+        // timezone=GMT, not auto: "auto" labels the hours in the BEACH's zone,
+        // and the only clock available to match them against is the device's,
+        // which need not be on island time (a phone still on Brasília time picked
+        // the wrong hour). UTC labels against a UTC clock have no zone to get
+        // wrong — see CurrentHourIndex. Nothing else reads the labels, and the
+        // on-disk cache stores the parsed snapshot, not these responses.
         string marineUrl =
             $"https://marine-api.open-meteo.com/v1/marine?latitude={latStr}&longitude={lonStr}" +
             "&hourly=wave_height,wave_period,wave_direction,sea_surface_temperature" +
-            "&forecast_days=1&timezone=auto";
+            "&forecast_days=1&timezone=GMT";
 
         string forecastUrl =
             $"https://api.open-meteo.com/v1/forecast?latitude={latStr}&longitude={lonStr}" +
             "&hourly=wind_speed_10m,wind_direction_10m" +
-            "&forecast_days=1&timezone=auto";
+            "&forecast_days=1&timezone=GMT";
 
         UnityWebRequest marineReq = UnityWebRequest.Get(marineUrl);
         UnityWebRequest forecastReq = UnityWebRequest.Get(forecastUrl);
+        marineReq.timeout = RequestTimeoutSeconds;
+        forecastReq.timeout = RequestTimeoutSeconds;
 
         marineReq.SendWebRequest();
         forecastReq.SendWebRequest();
@@ -248,7 +300,7 @@ public class ConditionsService : MonoBehaviour
     {
         var parsed = JsonUtility.FromJson<MarineResponse>(json);
         if (parsed?.hourly == null) return;
-        int idx = CurrentHourIndex(parsed.hourly.time);
+        int idx = CurrentHourIndex(parsed.hourly.time, DateTime.UtcNow);
         if (idx < 0) return;
 
         if (Pick(parsed.hourly.wave_height, idx, out float wh))
@@ -265,7 +317,7 @@ public class ConditionsService : MonoBehaviour
     {
         var parsed = JsonUtility.FromJson<ForecastResponse>(json);
         if (parsed?.hourly == null) return;
-        int idx = CurrentHourIndex(parsed.hourly.time);
+        int idx = CurrentHourIndex(parsed.hourly.time, DateTime.UtcNow);
         if (idx < 0) return;
 
         if (Pick(parsed.hourly.wind_speed_10m, idx, out float ws))
@@ -274,16 +326,24 @@ public class ConditionsService : MonoBehaviour
         { snap.hasWindDirection = true; snap.windDirectionDeg = wd; }
     }
 
-    static int CurrentHourIndex(string[] times)
+    /// <summary>
+    /// Index of the hourly label closest to <paramref name="utcNow"/>, or -1.
+    /// The labels are UTC ("2026-12-13T15:00", no offset — the requests ask for
+    /// <c>timezone=GMT</c>) and are parsed as such, so the answer does not depend
+    /// on the device's time zone. The clock is a parameter so a test can pin it.
+    /// </summary>
+    internal static int CurrentHourIndex(string[] times, DateTime utcNow)
     {
         if (times == null || times.Length == 0) return -1;
-        DateTime now = DateTime.Now;
+        // Subtraction ignores DateTime.Kind, so a local "now" would be silently
+        // compared as if it were UTC.
+        DateTime now = utcNow.Kind == DateTimeKind.Local ? utcNow.ToUniversalTime() : utcNow;
         int bestIdx = -1;
         TimeSpan bestDelta = TimeSpan.MaxValue;
         for (int i = 0; i < times.Length; i++)
         {
             if (!DateTime.TryParse(times[i], CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeLocal, out DateTime t)) continue;
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTime t)) continue;
             TimeSpan delta = (now - t).Duration();
             if (delta < bestDelta) { bestDelta = delta; bestIdx = i; }
         }

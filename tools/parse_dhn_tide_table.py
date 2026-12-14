@@ -13,7 +13,12 @@ SETUP:
 USAGE:
   ./parse_dhn_tide_table.py <input.pdf> [output.json]
   Defaults: input  = src/app/MergulhoVirtual/tabua_mare_noronha_2026_marinha.pdf
-            output = tools/dhn_tides_2026.json
+            output = tools/dhn_tides_<year>.json
+
+The year is read from the PDF's own title line ("... (BAÍA DE SANTO ANTÔNIO) -
+2027"), so a new year's table needs no edit here: drop the PDF in, run this on
+it, then run build_app_tides.py. Exits non-zero if any day of that year is
+missing from the parse, so a layout change cannot ship a table with holes.
 
 Layout of the source PDF (one year per file, 3 pages):
 - Each page has 4 month-columns. Page 1 = Jan-Apr, page 2 = May-Aug, page 3 = Sep-Dec.
@@ -28,9 +33,7 @@ Layout of the source PDF (one year per file, 3 pages):
   and are silently dropped; the day number is sourced from the leading column,
   not from the glyph line, so this is safe.
 
-If you need to re-target a different year, update YEAR + the page list at
-the top of `main()` (the day count per month is computed from `calendar`,
-so leap years just work).
+The day count per month is computed from `calendar`, so leap years just work.
 """
 import calendar
 import json
@@ -39,7 +42,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Fallback only: main() overwrites this with the year printed in the PDF title.
 YEAR = 2026
+
+# "ARQUIPÉLAGO DE FERNANDO DE NORONHA (BAÍA DE SANTO ANTÔNIO) - 2026"
+TITLE_YEAR_RE = re.compile(r"ARQUIPÉLAGO DE FERNANDO DE NORONHA.*?-\s*(20\d{2})\b")
 
 PAGE_MONTHS = [
     ["Janeiro", "Fevereiro", "Março", "Abril"],         # page 1
@@ -154,7 +161,13 @@ def parse_layout_text(text: str) -> dict[str, list[tuple[str, float]]]:
     return days
 
 
-def validate(days: dict) -> None:
+def detect_year(text: str) -> "int | None":
+    """The year printed in the table's title line, or None if it is not there."""
+    m = TITLE_YEAR_RE.search(text)
+    return int(m.group(1)) if m else None
+
+
+def validate(days: dict) -> bool:
     expected = {
         f"{YEAR}-{m:02d}-{d:02d}"
         for m in range(1, 13)
@@ -171,23 +184,37 @@ def validate(days: dict) -> None:
     for v in days.values():
         counts[len(v)] = counts.get(len(v), 0) + 1
     print(f"  entries-per-day distribution: {sorted(counts.items())}")
+    return not missing and not extra
 
 
 def main():
     repo_root = Path(__file__).resolve().parent.parent
     default_pdf = repo_root / "src/app/MergulhoVirtual/tabua_mare_noronha_2026_marinha.pdf"
-    default_out = Path(__file__).resolve().parent / "dhn_tides_2026.json"
 
     pdf_path = Path(sys.argv[1]) if len(sys.argv) > 1 else default_pdf
-    out_path = Path(sys.argv[2]) if len(sys.argv) > 2 else default_out
 
     if not pdf_path.exists():
         print(f"ERROR: PDF not found at {pdf_path}", file=sys.stderr)
         sys.exit(1)
 
     text = pdf_to_layout_text(pdf_path)
+
+    global YEAR
+    detected = detect_year(text)
+    if detected is None:
+        print(f"WARN: no year found in the PDF title; assuming {YEAR}", file=sys.stderr)
+    else:
+        YEAR = detected
+    print(f"Tide table year: {YEAR}")
+
+    default_out = Path(__file__).resolve().parent / f"dhn_tides_{YEAR}.json"
+    out_path = Path(sys.argv[2]) if len(sys.argv) > 2 else default_out
+
     days = parse_layout_text(text)
-    validate(days)
+    if not validate(days):
+        print("ERROR: the parse does not cover every day of the year; nothing written.",
+              file=sys.stderr)
+        sys.exit(1)
 
     out_path.write_text(
         json.dumps({k: days[k] for k in sorted(days)}, indent=2, ensure_ascii=False)

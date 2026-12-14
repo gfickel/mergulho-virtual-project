@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using MergulhoVirtual.UI.Navigation;
 using NUnit.Framework;
+using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace MergulhoVirtual.UI.Tests
@@ -39,6 +40,49 @@ namespace MergulhoVirtual.UI.Tests
                 Top = top; Left = left; Right = right; Bottom = bottom;
                 InsetCalls++;
             }
+        }
+
+        /// <summary>
+        /// A screen shaped like the real ones where scrolling is concerned: it owns a
+        /// page-level <see cref="ScrollView"/> under its root and <b>resets it to the
+        /// top in <c>OnEnter</c></b>, exactly as every shipped screen does. That reset
+        /// is the point — a restore that ran before it would be wiped, so these tests
+        /// only pass if the router re-applies the offset AFTER the screen has entered.
+        /// </summary>
+        sealed class ScrollingScreen : IAppScreen
+        {
+            public string Key { get; }
+            public VisualElement Root { get; }
+            public readonly ScrollView Scroll;
+            public int EnterCount;
+
+            public ScrollingScreen(string key)
+            {
+                Key = key;
+                Root = new VisualElement { name = key };
+                // Not the first child, and with a second scroll view nested inside it:
+                // the router must find the page-level one, as on Praia detalhe (whose
+                // page scroll contains a horizontal chip scroller and a carousel).
+                Root.Add(new VisualElement { name = "header" });
+                Scroll = new ScrollView { name = "page" };
+                Scroll.Add(new ScrollView(ScrollViewMode.Horizontal) { name = "nested" });
+                Root.Add(Scroll);
+            }
+
+            public float OffsetY
+            {
+                get => Scroll.scrollOffset.y;
+                set => Scroll.scrollOffset = new Vector2(0f, value);
+            }
+
+            public void OnEnter()
+            {
+                EnterCount++;
+                Scroll.scrollOffset = Vector2.zero;
+            }
+
+            public void OnExit() { }
+            public void SetEdgeInsets(float top, float left, float right, float bottom) { }
         }
 
         MdRouter router;
@@ -352,6 +396,171 @@ namespace MergulhoVirtual.UI.Tests
 
             Assert.AreEqual(34f, praias.Bottom);
             Assert.AreEqual(DisplayStyle.None, router.NavigationBar.style.display.value);
+        }
+
+        // ---- Scroll position across Push / Back -----------------------------
+        //
+        // What these can and cannot prove. EditMode has no panel, so there is no
+        // layout pass: a ScrollView's range is still its constructor default (0 …
+        // int.MaxValue) and an offset written to it simply sticks. These tests
+        // therefore pin the BOOKKEEPING (which offset is saved for which stack entry,
+        // and when it is dropped) and the IMMEDIATE application after OnEnter. The
+        // deferred half — re-applying on the first GeometryChangedEvent after the
+        // screen is shown again, i.e. against the real scroll range rather than the
+        // stale one a hidden screen carries — is only observable with a real panel;
+        // here it is reduced to "is one pending, and is it cancelled when it should
+        // be" (MdRouter.HasPendingScrollRestore). There is no PlayMode assembly for
+        // the UI layer, so that half is verified on a device, not in this suite.
+
+        ScrollingScreen scrollHome, scrollPraias, scrollDetalhe, scrollEspecie;
+
+        void RegisterScrolling()
+        {
+            scrollHome = new ScrollingScreen(AppRoutes.Home);
+            scrollPraias = new ScrollingScreen(AppRoutes.Praias);
+            scrollDetalhe = new ScrollingScreen(AppRoutes.PraiaDetalhe);
+            scrollEspecie = new ScrollingScreen(AppRoutes.Especie);
+            router.Register(scrollHome);
+            router.Register(scrollPraias);
+            router.Register(scrollDetalhe);
+            router.Register(scrollEspecie);
+        }
+
+        [Test]
+        public void Back_RestoresTheScrollOffsetTheScreenWasLeftAt()
+        {
+            RegisterScrolling();
+            router.Navigate(AppRoutes.Praias);
+            router.Push(AppRoutes.PraiaDetalhe);
+            scrollDetalhe.OffsetY = 640f;            // scrolled down to the species card
+
+            router.Push(AppRoutes.Especie);
+            Assert.IsTrue(router.Back());
+
+            Assert.AreEqual(2, scrollDetalhe.EnterCount, "Back re-enters the screen like any visit…");
+            Assert.AreEqual(640f, scrollDetalhe.OffsetY, "…and the router puts the page back afterwards");
+            Assert.AreEqual(0f, scrollDetalhe.Scroll.Q<ScrollView>("nested").scrollOffset.x,
+                "only the page-level scroll view is restored");
+        }
+
+        [Test]
+        public void Push_StillOpensTheScreenAtTheTop()
+        {
+            RegisterScrolling();
+            router.Navigate(AppRoutes.Praias);
+            router.Push(AppRoutes.PraiaDetalhe);
+            scrollDetalhe.OffsetY = 300f;
+            router.Push(AppRoutes.Especie);
+            scrollEspecie.OffsetY = 500f;
+            router.Back();                           // detalhe, restored to 300
+            Assert.AreEqual(300f, scrollDetalhe.OffsetY);
+
+            router.Push(AppRoutes.Especie);          // a fresh visit, not a return
+
+            Assert.AreEqual(0f, scrollEspecie.OffsetY, "a pushed screen starts at the top, as before");
+        }
+
+        [Test]
+        public void Navigate_DoesNotRestore_AndDropsWhatWasSaved()
+        {
+            RegisterScrolling();
+            router.Navigate(AppRoutes.Home);
+            scrollHome.OffsetY = 420f;
+            router.Push(AppRoutes.PraiaDetalhe);     // saves Home @ 420
+            scrollDetalhe.OffsetY = 150f;
+
+            router.Navigate(AppRoutes.Praias);       // a tab: the stack and its offsets go
+            Assert.AreEqual(0, router.StackDepth);
+            Assert.IsFalse(router.Back(), "nothing to return to");
+
+            router.Navigate(AppRoutes.Home);
+            Assert.AreEqual(0f, scrollHome.OffsetY, "a tab destination opens at the top");
+
+            // A stale entry must not resurface on a later, unrelated stack either.
+            router.Push(AppRoutes.PraiaDetalhe);     // saves Home @ 0 this time
+            router.Back();
+            Assert.AreEqual(0f, scrollHome.OffsetY, "the 420 saved before Navigate is gone, not reused");
+        }
+
+        [Test]
+        public void TwoLevelsDeep_EachLevelGetsItsOwnOffsetBack()
+        {
+            RegisterScrolling();
+            router.Navigate(AppRoutes.Home);
+            scrollHome.OffsetY = 111f;
+            router.Push(AppRoutes.PraiaDetalhe);
+            scrollDetalhe.OffsetY = 222f;
+            router.Push(AppRoutes.Especie);
+            scrollEspecie.OffsetY = 333f;
+            Assert.AreEqual(2, router.StackDepth);
+
+            router.Back();
+            Assert.AreEqual(AppRoutes.PraiaDetalhe, router.Current);
+            Assert.AreEqual(222f, scrollDetalhe.OffsetY);
+
+            router.Back();
+            Assert.AreEqual(AppRoutes.Home, router.Current);
+            Assert.AreEqual(111f, scrollHome.OffsetY);
+            Assert.AreEqual(0, router.StackDepth);
+        }
+
+        [Test]
+        public void ScreensWithoutAScrollView_AreSkippedWithoutThrowing()
+        {
+            // `home`/`detalhe` are FakeScreens with an empty root — the shape of the AR
+            // HUD and of a wrapped uGUI panel. Mixed with a scrolling screen so both
+            // directions are covered: pushed away FROM one, and returned TO one.
+            router.Register(home);
+            router.Register(detalhe);
+            var especie = new ScrollingScreen(AppRoutes.Especie);
+            router.Register(especie);
+
+            router.Navigate(AppRoutes.Home);
+            Assert.DoesNotThrow(() => router.Push(AppRoutes.PraiaDetalhe), "no scroll view to save");
+            Assert.DoesNotThrow(() => router.Push(AppRoutes.Especie));
+            especie.OffsetY = 90f;
+
+            Assert.DoesNotThrow(() => router.Back(), "no scroll view to restore");
+            Assert.AreEqual(AppRoutes.PraiaDetalhe, router.Current);
+            Assert.IsFalse(router.HasPendingScrollRestore);
+
+            Assert.DoesNotThrow(() => router.Back());
+            Assert.AreEqual(AppRoutes.Home, router.Current);
+            Assert.AreEqual(0, router.StackDepth);
+        }
+
+        [Test]
+        public void TheDeferredRestore_IsPendingAfterBack_AndCancelledByAnyNavigation()
+        {
+            RegisterScrolling();
+            router.Navigate(AppRoutes.Praias);
+            scrollPraias.OffsetY = 200f;
+            router.Push(AppRoutes.PraiaDetalhe);
+            Assert.IsFalse(router.HasPendingScrollRestore, "a Push restores nothing");
+
+            router.Back();
+            Assert.IsTrue(router.HasPendingScrollRestore,
+                "waiting for the layout pass that makes the scroll range real again");
+
+            // The user moves on before that pass arrives: the restore must not fire
+            // later against a screen that is no longer the one on show.
+            router.Push(AppRoutes.PraiaDetalhe);
+            Assert.IsFalse(router.HasPendingScrollRestore, "cancelled by Push");
+
+            router.Back();
+            Assert.IsTrue(router.HasPendingScrollRestore);
+            router.Navigate(AppRoutes.Home);
+            Assert.IsFalse(router.HasPendingScrollRestore, "cancelled by Navigate");
+
+            router.Navigate(AppRoutes.Praias);
+            router.Push(AppRoutes.PraiaDetalhe);
+            router.Push(AppRoutes.Especie);
+            router.Back();
+            Assert.IsTrue(router.HasPendingScrollRestore);
+            router.Back();
+            Assert.IsTrue(router.HasPendingScrollRestore, "replaced by the next Back's own restore");
+            router.Navigate(AppRoutes.Home);
+            Assert.IsFalse(router.HasPendingScrollRestore);
         }
     }
 }

@@ -485,9 +485,27 @@ public class CameraFeedToInference : MonoBehaviour
     // With the ImageNet classifier off, the debug label mirrors the sea
     // detector instead. Its result lands asynchronously in SeaDetector.Update,
     // so poll the public state and only touch the TMP text when it changes.
+    // Gated on inferenceEnabled, i.e. on the AR route only: the interpolated
+    // string below is built *before* the comparison that usually throws it
+    // away (five holes -> a string.Format object[] plus three boxes at
+    // LangVersion 9), so off the AR route it was pure per-frame garbage — and
+    // with no camera frames arriving there, the detector's state cannot change
+    // anyway. When it stops running the label just keeps its last text, which
+    // is invisible off the AR route (it sits under the UI Toolkit panel).
+    // The same argument applies ON the AR route whenever the label is not being
+    // drawn: in a release build its parent is deactivated (DevelopmentBuildOnly),
+    // yet the string was still rebuilt every frame — on the one route where
+    // frame pacing matters most — to describe a state that changes about once a
+    // second. So an inactive label skips the build too; if it is ever activated
+    // it catches up on the next frame, because lastSeaLabel was left stale.
     private void UpdateSeaLabel()
     {
-        if (runImageNetClassifier || classificationResultText == null || seaDetector == null)
+        if (!inferenceEnabled || runImageNetClassifier || classificationResultText == null || seaDetector == null)
+        {
+            return;
+        }
+
+        if (!classificationResultText.gameObject.activeInHierarchy)
         {
             return;
         }

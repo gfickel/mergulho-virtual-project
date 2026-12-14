@@ -165,6 +165,7 @@ public class ObjectInteraction : MonoBehaviour
         }
 
         if (verbose) Debug.Log($"[ObjectInteraction] selected '{nearest.SpeciesKey}' at {nearestDistance:0.00} m");
+        Diag.Event("tap_select", "species", nearest.SpeciesKey, "dist_m", nearestDistance);
         SpeciesSelected?.Invoke(nearest.SpeciesKey);
     }
 }

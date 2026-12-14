@@ -1,0 +1,249 @@
+/* Tester-build "Reportar problema" button + sheet (DiagnosticsReportOverlay.cs).
+ *
+ * NOT IN THE V2 FIGMA. This is tester-only tooling outside the design: it is drawn
+ * only in a build that records field diagnostics (CLAUDE.md, "Field diagnostics
+ * (tester builds)") and never in a Play Store build. Nothing here is a transcription,
+ * so there is no frame to hold it to — it borrows the app's existing idioms (the
+ * camera-HUD control skin, the Reportar form's white outlined fields) and invents none.
+ *
+ * WHY THIS FILE IS UNDER Resources/ AND NOT IN AppUiBuilder.ScreenStylePaths
+ *  That list is serialized into MainScene by `make ui-setup`. A layer that exists only
+ *  in tester builds must not need the scene rewired to be styled, so AppUiHost loads
+ *  this sheet with Resources.Load when — and only when — the recorder is running.
+ *
+ * TOKENS ONLY: TokenDisciplineTests scans every .uss under Assets/UI. A color literal
+ * (in a rule OR in a comment) or an undefined var() fails the suite.
+ *
+ * The overlay root's own geometry (absolute, filling the shell, hit-transparent) is
+ * inline in the .cs on purpose — see the constructor.
+ *
+ * CASCADE TRAP, PAID FOR HERE: A RULE IN THIS FILE BEATS A COMPONENT RULE WHATEVER
+ * THE CLASS COUNT. The Md* sheets are imported by the theme (.tss); this one is
+ * attached to the panel root, and a root-attached sheet outranks every theme rule
+ * before specificity is even compared. Observed, not assumed: the two-class resting
+ * label rule below overrode MdTextField.uss's THREE-class floated-label rule and left
+ * the floated label sitting in the middle of the typed text. So every component STATE
+ * this file's base rules shadow (floating, focused, disabled) is restated here, right
+ * under the rule that shadows it.
+ */
+
+/* ---- The floating button ----
+ *
+ * ONE SKIN FOR EVERY BACKDROP. The button sits over the live camera on Mergulho and
+ * over white pages everywhere else, so it takes the `camera-*` tokens — the same dark
+ * disc, light hairline and white glyph as the Mergulho back button. Those are identical
+ * in light and dark by design, and a dark disc with a lighter rim reads on white sand,
+ * on the off-white page and on the navy conditions card alike. A theme-following skin
+ * would have needed a second treatment for the camera.
+ *
+ * POSITION: right edge, 36% down. On Mergulho the control strip ends at 208dp and the
+ * species card starts no higher than ~330dp even on a 640dp-tall phone; 36% lands the
+ * 48dp target at 230-278dp there and at 304-352dp on the 844dp reference frame, i.e.
+ * always between the two. It is also clear of the navigation bar, of the Praia detalhe
+ * SOS pill (bottom-left) and of both safe-area edges. `right: 0` puts the 48dp touch
+ * target flush with the edge and the 40dp disc 4dp in from it. */
+.mv-diag-overlay__button {
+    position: absolute;
+    right: 0;
+    top: 36%;
+}
+
+.mv-diag-overlay .mv-diag-overlay__button .md-icon-button__container {
+    background-color: var(--md-sys-color-camera-surface);
+    border-width: 1px;
+    border-color: var(--md-sys-color-camera-outline-dim);
+    color: var(--md-sys-color-on-camera-surface);
+}
+
+.mv-diag-overlay .mv-diag-overlay__button .md-icon {
+    font-size: 22px;
+}
+
+.mv-diag-overlay .mv-diag-overlay__button .md-state-layer {
+    background-color: var(--md-sys-color-on-camera-surface);
+}
+
+/* Busy (the frame or two between the tap and the recorder's callback). The rule above
+ * shadows MdIconButton's own disabled look (see CASCADE TRAP), so the state is authored
+ * here: keep the disc — clearing the fill, as the component does, would make the button
+ * vanish and reappear — and dim it instead. 0.45 is the same M3 disabled dimming
+ * ReportScreen.uss uses on its retry control — not a Figma alpha, so the linear
+ * colour-space correction does not apply. */
+.mv-diag-overlay .mv-diag-overlay__button:disabled .md-icon-button__container {
+    background-color: var(--md-sys-color-camera-surface);
+    color: var(--md-sys-color-on-camera-surface);
+    opacity: 0.45;
+}
+
+/* ---- The sheet ----
+ *
+ * An MdBottomSheet stretched to (almost) full height: it grows to fill its
+ * bottom-docked holder and the view gives it a top margin of the status-bar inset
+ * plus 24dp. The reason is the on-screen keyboard — see the class remarks in the .cs:
+ * the fields and the Enviar row live at the TOP of the sheet, where no keyboard
+ * reaches, and the diagnostics block is pinned to the bottom by the spacer. */
+.mv-diag-sheet {
+    flex-grow: 1;
+}
+
+/* The handle is hidden (it promises a drag the component does not implement), so the
+ * content slot supplies the top padding the handle's margins used to. */
+.mv-diag-sheet .md-bottom-sheet__content {
+    flex-grow: 1;
+    padding-top: 24px;
+}
+
+.mv-diag-sheet__body {
+    flex-grow: 1;
+}
+
+.mv-diag-sheet__title {
+    margin-bottom: 16px;
+    color: var(--md-sys-color-on-surface);
+}
+
+/* The Reportar form's field skin: white box, soft hairline, 12dp corners. The sheet
+ * is `surface-container-low`, the same off-white as the page those fields sit on, so
+ * the outlined variant's floated label (which masks the border with `surface`) meets
+ * the same backdrop it does there. */
+.mv-diag-sheet__field .md-text-field__container {
+    background-color: var(--md-sys-color-surface);
+    border-color: var(--md-sys-color-outline-variant);
+    border-radius: var(--md-sys-shape-corner-medium);
+}
+
+/* Restated (CASCADE TRAP): the rule above would otherwise keep the soft hairline on a
+ * focused field, leaving only MdTextField's 2px width to say where the cursor is. */
+.mv-diag-sheet__field.md-text-field--focused .md-text-field__container {
+    border-color: var(--md-sys-color-primary);
+}
+
+/* ---- "O que aconteceu?" — multi-line ----
+ * MdTextField is a 56dp single-line box; this one is four lines tall. The resting
+ * label moves from the box's vertical centre to its first line, and the input is
+ * padded to start on that same line. */
+.mv-diag-sheet__note .md-text-field__container {
+    height: 104px;
+}
+
+.mv-diag-sheet__note .md-text-field__label {
+    top: 28px;
+}
+
+/* Restated (CASCADE TRAP): once the field has focus or text the label goes back onto
+ * the top border, where MdTextField.uss puts it. One class heavier than the rule
+ * above, and in the same file, so here specificity does decide. */
+.mv-diag-sheet__note.md-text-field--floating .md-text-field__label {
+    top: 0;
+}
+
+.mv-diag-sheet__note .unity-base-text-field__input {
+    padding-top: 16px;
+    padding-bottom: 12px;
+    white-space: normal;
+}
+
+/* ---- "Seu nome" ----
+ * ONE fixed-height slot holding either the saved name as a line with "Alterar", or
+ * the field. Fixed so that swapping them moves nothing below it: the tester's finger
+ * is on this row when it changes. */
+.mv-diag-sheet__name-slot {
+    height: 56px;
+    margin-top: 12px;
+    justify-content: center;
+}
+
+.mv-diag-sheet__name-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+
+/* The name is the tester's own text and can be 80 characters; "Alterar" is the
+ * control. The name takes the ellipsis, the button stays whole. */
+.mv-diag-sheet__name-summary {
+    flex-shrink: 1;
+    flex-grow: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--md-sys-color-on-surface);
+}
+
+.mv-diag-sheet__name-change {
+    flex-shrink: 0;
+    align-self: center;
+    /* The text button's own 12dp label padding would indent it from the gutter. */
+    margin-right: -12px;
+}
+
+/* ---- Screenshot line ---- */
+
+.mv-diag-sheet__shot {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 12px;
+}
+
+.mv-diag-sheet__shot-icon {
+    font-size: 18px;
+    margin-right: 8px;
+    color: var(--md-sys-color-on-surface-variant);
+}
+
+.mv-diag-sheet__shot-label {
+    flex-shrink: 1;
+    white-space: normal;
+    color: var(--md-sys-color-on-surface-variant);
+}
+
+/* ---- Cancelar / Enviar ---- */
+
+.mv-diag-sheet__actions {
+    flex-direction: row;
+    justify-content: flex-end;
+    align-items: center;
+    margin-top: 12px;
+}
+
+.mv-diag-sheet__cancel {
+    align-self: center;
+}
+
+.mv-diag-sheet__submit {
+    align-self: center;
+    margin-left: 8px;
+}
+
+/* Everything above hugs the top; everything below hugs the bottom. */
+.mv-diag-sheet__spacer {
+    flex-grow: 1;
+    min-height: 12px;
+}
+
+/* ---- Diagnóstico (lower emphasis: muted ink, text buttons, below a rule) ---- */
+
+.mv-diag-sheet__footer {
+    border-top-width: 1px;
+    border-top-color: var(--md-sys-color-outline-variant);
+    padding-top: 16px;
+}
+
+.mv-diag-sheet__section {
+    color: var(--md-sys-color-on-surface-variant);
+}
+
+.mv-diag-sheet__status {
+    margin-top: 4px;
+    white-space: normal;
+    color: var(--md-sys-color-on-surface-variant);
+}
+
+/* Wraps on a narrow phone rather than squeezing two labels into one row. The negative
+ * margin pulls the first text button's 12dp label padding back onto the gutter. */
+.mv-diag-sheet__tools {
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 4px;
+    margin-left: -12px;
+}

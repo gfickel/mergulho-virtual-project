@@ -90,6 +90,12 @@ namespace MergulhoVirtual.DesignSystem
             // See the class remarks: this MUST be the C# property, USS cannot do it.
             _scroll.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
             _scroll.verticalScrollerVisibility = ScrollerVisibility.Hidden;
+            // 1 ms, not the stock 16: the fling's scheduled callback has no phase
+            // accumulator, so a 16 ms gate skips every other frame at 90 Hz and the
+            // strip coasts at 45 Hz. Free when idle — the animation self-pauses at
+            // zero velocity. Same one-liner as the app's AppScrollView, for the same
+            // asmdef reason as the two lines above.
+            _scroll.elasticAnimationIntervalMs = 1;
             _scroll.AddToClassList(ScrollClassName);
             _scroll.contentContainer.AddToClassList(TrackClassName);
             Add(_scroll);

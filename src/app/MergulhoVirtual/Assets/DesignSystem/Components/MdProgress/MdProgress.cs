@@ -17,7 +17,11 @@ namespace MergulhoVirtual.DesignSystem
         public const string IndicatorClassName = "md-linear-progress__indicator";
         public const string IndeterminateClassName = "md-linear-progress--indeterminate";
 
-        const long AnimIntervalMs = 16;
+        // 1 ms, not 16: this scheduler's gate has no phase accumulator, so a 16 ms
+        // interval fires every SECOND frame at 90 Hz and the sweep runs at 45 Hz —
+        // the same defect, and the same reasoning, as MdMenu.CreateItemScroll's
+        // fling interval. The tick is driven by elapsed time, so its speed is unchanged.
+        internal const long AnimIntervalMs = 1;
         const float CycleSeconds = 1.8f;
 
         readonly VisualElement _indicator;
@@ -89,8 +93,14 @@ namespace MergulhoVirtual.DesignSystem
 
         void StopAnim() => _anim?.Pause();
 
-        void OnAnimTick(TimerState ts)
+        internal void OnAnimTick(TimerState ts)
         {
+            // Hidden (display: none on this element): nothing to draw, so write no
+            // styles and dirty nothing. The item keeps ticking — pausing it would need
+            // a "shown again" signal UI Toolkit does not raise — but a tick that
+            // returns here costs one comparison.
+            if (resolvedStyle.display == DisplayStyle.None)
+                return;
             _phase = (_phase + ts.deltaTime / 1000f / CycleSeconds) % 1f;
             // Head races ahead, tail follows — the classic grow-then-shrink sweep.
             float head = Mathf.Clamp01(_phase * 1.6f);
@@ -121,7 +131,10 @@ namespace MergulhoVirtual.DesignSystem
         public const string IndicatorClassName = "md-circular-progress__indicator";
         public const string IndeterminateClassName = "md-circular-progress--indeterminate";
 
-        const long AnimIntervalMs = 16;
+        // 1 ms, not 16: at 90 Hz a 16 ms gate fires every second frame, so the
+        // spinner turned at 45 Hz — see MdLinearProgress.AnimIntervalMs and
+        // MdMenu.CreateItemScroll for the mechanism. Time-driven, so same speed.
+        internal const long AnimIntervalMs = 1;
         const float CycleSeconds = 1.5f;
         const float StartAngleDeg = -90f; // 12 o'clock
 
@@ -200,8 +213,15 @@ namespace MergulhoVirtual.DesignSystem
 
         void StopAnim() => _anim?.Pause();
 
-        void OnAnimTick(TimerState ts)
+        internal void OnAnimTick(TimerState ts)
         {
+            // Hidden (display: none on this element) — which is how the video cards on
+            // Espécie and Conteúdo park their loading spinner for most of its life:
+            // do not repaint an arc nobody can see every frame. The item keeps
+            // ticking (there is no "shown again" event to resume it on), but a tick
+            // that returns here dirties nothing.
+            if (resolvedStyle.display == DisplayStyle.None)
+                return;
             _phase = (_phase + ts.deltaTime / 1000f / CycleSeconds) % 1f;
             // Rotate while the sweep breathes between short and long.
             _indicator.StartAngle = StartAngleDeg + _phase * 720f;

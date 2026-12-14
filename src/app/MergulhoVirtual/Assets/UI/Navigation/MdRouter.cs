@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using MergulhoVirtual.DesignSystem;
+using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace MergulhoVirtual.UI.Navigation
@@ -69,6 +70,17 @@ namespace MergulhoVirtual.UI.Navigation
     /// one screen is visible at a time, and the outgoing screen's
     /// <c>OnExit</c> always runs before the incoming screen's <c>OnEnter</c>.</para>
     ///
+    /// <para><b><see cref="Back"/> returns to where the user was, not to the top.</b>
+    /// Every screen resets its scroll offset in <c>OnEnter</c> — right for a fresh
+    /// visit, wrong for a return: scrolling a beach page down to its species card,
+    /// opening the species and coming back used to land on the hero photo. The
+    /// router therefore remembers the outgoing screen's scroll offset on
+    /// <see cref="Push"/> and re-applies it after that screen's <c>OnEnter</c> on
+    /// <see cref="Back"/> (see <see cref="RestoreScroll"/>). It lives here, not in
+    /// the screens, so they stay router-agnostic: a screen cannot tell a return from
+    /// a first visit and does not need to. <see cref="Navigate"/> and
+    /// <see cref="Push"/> still open at the top.</para>
+    ///
     /// <para>Layout is set inline rather than in USS because it is pure flex
     /// plumbing with no colors — nothing here needs a design token, and it keeps
     /// the router free of a stylesheet the host would have to load.</para>
@@ -81,6 +93,25 @@ namespace MergulhoVirtual.UI.Navigation
         readonly Dictionary<string, IAppScreen> screens = new Dictionary<string, IAppScreen>();
         readonly List<RouterTab> tabs = new List<RouterTab>();
         readonly List<string> backStack = new List<string>();
+
+        /// <summary>
+        /// Parallel to <see cref="backStack"/>, entry for entry: the scroll offset
+        /// the screen at that depth had when it was pushed away from, or null when
+        /// it has no <see cref="ScrollView"/> to restore. <b>Every operation that
+        /// adds to, removes from or clears <see cref="backStack"/> must do the same
+        /// here</b> — the two are only ever touched together, in
+        /// <see cref="Navigate"/>, <see cref="Push"/> and <see cref="Back"/>.
+        /// </summary>
+        readonly List<Vector2?> backStackScroll = new List<Vector2?>();
+
+        // The deferred half of a scroll restore — see RestoreScroll. The callback is
+        // held as one delegate instance so the unregister is certain to name the same
+        // one the register did.
+        readonly EventCallback<GeometryChangedEvent> onRestoreGeometryChanged;
+        ScrollView pendingRestoreScroll;
+        Vector2 pendingRestoreOffset;
+        Vector2 pendingRestoreBaseline;
+
         readonly VisualElement screenContainer;
         readonly MdNavigationBar navBar;
 
@@ -112,6 +143,8 @@ namespace MergulhoVirtual.UI.Navigation
 
         public MdRouter()
         {
+            onRestoreGeometryChanged = OnRestoreGeometryChanged;
+
             AddToClassList(UssClassName);
             // Transparent, non-pickable shell: where no screen paints, taps fall
             // through to the uGUI canvas underneath (the AR HUD still lives there).
@@ -218,6 +251,7 @@ namespace MergulhoVirtual.UI.Navigation
             }
 
             backStack.Clear();
+            backStackScroll.Clear();
             if (IndexOfTab(key) >= 0) currentTab = key;
             Activate(key);
             return true;
@@ -237,14 +271,22 @@ namespace MergulhoVirtual.UI.Navigation
             }
             if (key == current) return false;
 
-            if (current != null) backStack.Add(current);
+            if (current != null)
+            {
+                backStack.Add(current);
+                // Read BEFORE Activate hides the screen and before anything else gets
+                // a chance to move it: this is the last moment the offset is known to
+                // be what the user was looking at.
+                backStackScroll.Add(MainScrollOf(screens[current])?.scrollOffset);
+            }
             Activate(key);
             return true;
         }
 
         /// <summary>
-        /// Pops the back stack. Returns false and does nothing when the stack is
-        /// empty — Android's system back button is deliberately not wired here.
+        /// Pops the back stack and puts the screen back at the scroll offset it was
+        /// left at. Returns false and does nothing when the stack is empty —
+        /// Android's system back button is deliberately not wired here.
         /// </summary>
         public bool Back()
         {
@@ -252,12 +294,113 @@ namespace MergulhoVirtual.UI.Navigation
 
             int last = backStack.Count - 1;
             string key = backStack[last];
+            Vector2? savedScroll = backStackScroll[last];
             backStack.RemoveAt(last);
+            backStackScroll.RemoveAt(last);
 
             if (!IsRegistered(key)) return false;
             if (IndexOfTab(key) >= 0) currentTab = key;
             Activate(key);
+            // After Activate, i.e. after the screen's OnEnter has reset its offset to
+            // the top. The `current == key` check covers a RouteChanged subscriber
+            // that navigated again from inside Activate.
+            if (savedScroll.HasValue && current == key) RestoreScroll(screens[key], savedScroll.Value);
             return true;
+        }
+
+        // ---- Scroll restore on Back -------------------------------------------
+
+        /// <summary>True while a <see cref="Back"/> is still waiting for the layout
+        /// pass that lets it re-apply the saved offset. Test seam.</summary>
+        internal bool HasPendingScrollRestore => pendingRestoreScroll != null;
+
+        /// <summary>
+        /// The screen's main scroll view: the first <see cref="ScrollView"/> under
+        /// its root, depth-first, which is the page-level one on every screen (a
+        /// nested carousel comes later in that order). Null for a screen that does
+        /// not scroll — the AR HUD, a wrapped uGUI panel — which then simply has
+        /// nothing saved and nothing restored.
+        /// </summary>
+        static ScrollView MainScrollOf(IAppScreen screen) => screen?.Root?.Q<ScrollView>();
+
+        /// <summary>
+        /// Re-applies <paramref name="offset"/> to the screen <see cref="Back"/> just
+        /// returned to. Twice, because the first write is made against a scroll range
+        /// that is not the real one yet:
+        ///
+        /// <para><b>Immediately.</b> This is the only half that can run without a
+        /// panel, and on a panel it usually sticks: a hidden screen's scroll view keeps
+        /// a range — just not a correct one. While the screen is <c>display: none</c>
+        /// its viewport and content are laid out at zero, and the range the scroll
+        /// view last computed from that is stale (measured on 6000.3.14f1: the content
+        /// height minus a zero viewport, i.e. larger than the real range). <c>OnEnter</c>
+        /// may also have rebuilt the content since (the article reader re-renders its
+        /// body).</para>
+        ///
+        /// <para><b>Again on the scroll content's next <see cref="GeometryChangedEvent"/></b>
+        /// — the write made against the real range. That range only exists after the
+        /// first layout pass that follows the screen being shown again, and UI Toolkit
+        /// dispatches a geometry event (zero rect → real rect) to every newly displayed
+        /// element with a listener on exactly that pass: in the same frame as the
+        /// <see cref="Back"/>, <i>before</i> it is painted, so the page reappears at
+        /// the saved position rather than flashing somewhere else first. The scroll
+        /// view's own handler for the same event was registered first (in its
+        /// constructor) and has already refreshed the range by the time ours runs.
+        /// (Both points — one event, same frame, range already refreshed — were
+        /// observed on a headless PlayMode panel; the router itself has no panel
+        /// test, see <c>MdRouterTests</c>.)</para>
+        ///
+        /// <para><b>Why the event and not <c>schedule.Execute</c>.</b> A scheduled
+        /// callback runs on the next scheduler tick, which is not ordered against
+        /// layout: it can fire before the pass that rebuilds the range (and be
+        /// clamped against the stale one) or a frame after it (a visible jump). The
+        /// geometry event is caused by the thing being waited for.</para>
+        ///
+        /// <para><b>It cannot fire late or fight the user.</b> It is one-shot; any
+        /// navigation cancels it (<see cref="Activate"/>); and it is skipped if the
+        /// offset is no longer what the immediate write left behind. That means
+        /// something else has moved the page since — the user's finger, the screen
+        /// itself, or the scroll view clamping the immediate write because the
+        /// content came back shorter — and that newer position wins.</para>
+        /// </summary>
+        void RestoreScroll(IAppScreen screen, Vector2 offset)
+        {
+            CancelPendingScrollRestore();
+
+            var scroll = MainScrollOf(screen);
+            if (scroll == null) return;
+
+            scroll.scrollOffset = offset;
+
+            pendingRestoreScroll = scroll;
+            pendingRestoreOffset = offset;
+            pendingRestoreBaseline = scroll.scrollOffset;   // what the write actually left (it clamps)
+            scroll.contentContainer.RegisterCallback(onRestoreGeometryChanged);
+        }
+
+        void OnRestoreGeometryChanged(GeometryChangedEvent evt)
+        {
+            // A zero-height rect is the notification that the content was HIDDEN, not
+            // the layout being waited for; applying now would spend the one shot on a
+            // range computed from nothing. Keep waiting — a navigation cancels it
+            // either way.
+            if (!(evt.newRect.height > 0f)) return;
+
+            var scroll = pendingRestoreScroll;
+            var offset = pendingRestoreOffset;
+            var baseline = pendingRestoreBaseline;
+            CancelPendingScrollRestore();
+            if (scroll == null) return;
+
+            if (scroll.scrollOffset != baseline) return;   // moved since — leave it where it is
+            scroll.scrollOffset = offset;
+        }
+
+        void CancelPendingScrollRestore()
+        {
+            if (pendingRestoreScroll == null) return;
+            pendingRestoreScroll.contentContainer.UnregisterCallback(onRestoreGeometryChanged);
+            pendingRestoreScroll = null;
         }
 
         // ---- Insets ---------------------------------------------------------
@@ -297,6 +440,10 @@ namespace MergulhoVirtual.UI.Navigation
                 SyncTabSelection();
                 return;
             }
+
+            // The visible screen is changing, so a restore still waiting on the
+            // screen being left must not fire once the user has moved on.
+            CancelPendingScrollRestore();
 
             IAppScreen previous = null;
             if (current != null) screens.TryGetValue(current, out previous);

@@ -135,6 +135,14 @@ medical_services
 # and a wrong-but-plausible glyph is exactly what the D7 note below forbids.
 menu_book
 
+# Tester tooling (field diagnostics — CLAUDE.md "Field diagnostics (tester builds)").
+# The always-on "Reportar problema" button of a tester build; never drawn in a Play
+# Store build. Not a V2 glyph. Added rather than reusing one of the 96: `warning` is
+# Material's own "report problem" mark, but the SOS pill and the lifeguard alert bar
+# already draw that triangle as CONTENT, and `error` / `info` / `help` on every screen
+# would read as the app reporting a state. A bug is confusable with nothing here.
+bug_report
+
 # Data / stats
 bar_chart
 

@@ -94,7 +94,11 @@ namespace MergulhoVirtual.DesignSystem
                 number.AddToClassList(NumberClassName);
                 marker.Add(number);
 
-                var text = new Label(_items[i]) { name = "text", pickingMode = PickingMode.Ignore };
+                // Ignore, unless the item carries an <a href> link: UI Toolkit opens
+                // a link from a pointer-up callback on the label itself, which only
+                // runs when the label can be the pointer target. See MdRichText.
+                var text = new Label(_items[i])
+                    { name = "text", pickingMode = MdRichText.PickingModeFor(_items[i]) };
                 text.AddToClassList(TextClassName);
 
                 item.Add(marker);

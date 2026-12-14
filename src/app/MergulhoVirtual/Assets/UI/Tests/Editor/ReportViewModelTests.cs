@@ -93,6 +93,7 @@ namespace MergulhoVirtual.UI.Tests
             public string ActiveBeachKey => Key;
             public event Action<string> ActiveBeachChanged;
             public void Raise() => ActiveBeachChanged?.Invoke(Key);
+            public bool HasSubscribers => ActiveBeachChanged != null;
         }
 
         sealed class FakeBeaches : IBeachCatalog
@@ -372,6 +373,9 @@ namespace MergulhoVirtual.UI.Tests
 
             Assert.That(vm.HasPhoto, Is.False);
             Assert.That(vm.PhotoErrorText, Does.Contain("20 MB"));
+            // One byte over must not read as "A foto tem 20 MB. O limite é 20 MB." —
+            // the photo's size is rounded UP so it always reads above the limit.
+            Assert.That(vm.PhotoErrorText, Is.EqualTo("A foto tem 20.1 MB. O limite é 20 MB."));
         }
 
         [Test]
@@ -794,6 +798,98 @@ namespace MergulhoVirtual.UI.Tests
             vm.Dispose();
             Assert.That(reports.HasSubscribers, Is.False);
             Assert.DoesNotThrow(() => vm.Dispose(), "Dispose is idempotent");
+        }
+
+        // ---- Beach line follows the active beach -----------------------------
+
+        /// <summary>
+        /// GPS usually resolves a beach a few seconds after the form opens. BeachText
+        /// is computed on read, so it was always right — but nothing told the screen to
+        /// read it again, so the line kept saying "Praia não detectada" while Submit
+        /// filed the report under the resolved beach.
+        /// </summary>
+        [Test]
+        public void BeachText_FollowsTheActiveBeach_AndRaisesChanged()
+        {
+            activeBeach.Key = null;
+            var vm = NewVm();
+            Assert.That(vm.BeachText, Is.EqualTo(ReportViewModel.NoBeachText));
+
+            int changes = 0;
+            vm.Changed += () => changes++;
+
+            activeBeach.Key = "Sueste Beach";
+            activeBeach.Raise();
+
+            Assert.That(changes, Is.EqualTo(1), "the screen repaints from Changed — once");
+            Assert.That(vm.BeachText, Is.EqualTo("Baía do Sueste"));
+            Assert.That(vm.BeachKey, Is.EqualTo("Sueste Beach"), "the line and the draft now agree");
+
+            // And back to nothing: leaving every polygon is as real as entering one.
+            activeBeach.Key = null;
+            activeBeach.Raise();
+
+            Assert.That(changes, Is.EqualTo(2));
+            Assert.That(vm.BeachText, Is.EqualTo(ReportViewModel.NoBeachText));
+        }
+
+        [Test]
+        public void ABeachChange_LeavesTheFormAndTheStatusAlone()
+        {
+            var vm = NewVm();
+            AttachPhoto(vm);
+            vm.SelectSpecies(0);
+            vm.ReporterName = "Ana";
+
+            activeBeach.Key = "Praia do Sancho";
+            activeBeach.Raise();
+
+            Assert.That(vm.HasPhoto, Is.True);
+            Assert.That(vm.SelectedSpeciesIndex, Is.EqualTo(0));
+            Assert.That(vm.ReporterName, Is.EqualTo("Ana"));
+            Assert.That(vm.HasStatus, Is.False);
+        }
+
+        [Test]
+        public void Dispose_UnsubscribesFromTheActiveBeach()
+        {
+            var vm = NewVm();
+            Assert.That(activeBeach.HasSubscribers, Is.True);
+
+            int changes = 0;
+            vm.Changed += () => changes++;
+            vm.Dispose();
+
+            Assert.That(activeBeach.HasSubscribers, Is.False);
+            activeBeach.Raise();
+            Assert.That(changes, Is.Zero, "a disposed ViewModel must not repaint a screen");
+        }
+
+        [Test]
+        public void NoActiveBeachService_IsStillAValidConstruction()
+        {
+            // The parameter is optional (the screenshot fixtures and one screen test pass
+            // null), so the subscription must be null-safe on both ends.
+            var vm = new ReportViewModel(species, reports, picker, null, beaches,
+                utcNow: () => Now, toLocalTime: d => d);
+            Assert.That(vm.BeachText, Is.EqualTo(ReportViewModel.NoBeachText));
+            Assert.DoesNotThrow(() => vm.Dispose());
+        }
+
+        // ---- Copy that departs from the design frame --------------------------
+
+        /// <summary>
+        /// Tela 11/12 say "Adicionar foto ou vídeo", but the picker requests images
+        /// only, the validation message says "foto" and the backend takes images only.
+        /// Pinned so a re-transcription from Figma does not quietly bring the promise
+        /// back before the feature exists — see the constant's remarks for what has to
+        /// land first.
+        /// </summary>
+        [Test]
+        public void PhotoSectionTitle_PromisesOnlyWhatThePickerCanDeliver()
+        {
+            Assert.That(ReportViewModel.PhotoSectionTitle, Is.EqualTo("Adicionar foto"));
+            Assert.That(ReportViewModel.PhotoSectionTitle, Does.Not.Contain("vídeo"));
         }
 
         // ---- Retrying a failed report ---------------------------------------

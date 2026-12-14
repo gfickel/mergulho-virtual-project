@@ -134,6 +134,17 @@ public class ReportSightingJob : Job
             yield break;
         }
 
+        if (bytes.Length == 0)
+        {
+            // MultipartFormFileSection throws on an empty array, and the queue
+            // files any exception as transient — so a zero-byte photo was retried
+            // hourly for ever. No retry can put bytes in the file.
+            LastError = "file is empty";
+            LastFailureWasNetwork = false;
+            setResult(JobResult.PermanentFailure);
+            yield break;
+        }
+
         string fileName = Path.GetFileName(ImagePath);
         string mime = string.IsNullOrEmpty(MimeType) ? "application/octet-stream" : MimeType;
 
@@ -185,14 +196,15 @@ public class ReportSightingJob : Job
             {
                 LastError = $"app check token timed out after {TokenWaitTimeoutSeconds:F0}s";
                 // Transient, not permanent: a hung Firebase init is no reason to
-                // throw the sighting away. It IS permanent for this process, though —
-                // AppCheckTokenProvider caches its init Task forever, faults included,
-                // and never clears it, so a token that fails to arrive once will never
-                // arrive again before the app restarts. The retry that matters is the
-                // one on the NEXT process, which is exactly what a queue that survives
-                // app kill is for. Filed as a NETWORK failure so it takes the gentle
-                // schedule and is pulled forward on relaunch, rather than escalating
-                // to the hour-long rung over something no amount of waiting fixes.
+                // throw the sighting away. A HANG is still permanent for this process,
+                // though — AppCheckTokenProvider discards an init Task that faulted or
+                // was cancelled and starts over on the next call, but one that simply
+                // never completes stays cached, so every later attempt waits on the
+                // same stuck Task. The retry that matters for a hang is the one on the
+                // NEXT process, which is exactly what a queue that survives app kill
+                // is for. Filed as a NETWORK failure so it takes the gentle schedule
+                // and is pulled forward on relaunch, rather than escalating to the
+                // hour-long rung over something no amount of waiting fixes.
                 LastFailureWasNetwork = true;
                 setResult(JobResult.TransientFailure);
                 yield break;
@@ -200,9 +212,25 @@ public class ReportSightingJob : Job
             yield return null;
         }
 
-        // A FAULTED task is left as it was: the token simply comes back null, no
-        // header is sent, and the server gets to decide (a BACKEND_DEBUG backend
-        // accepts it; prod answers 401, which ClassifyHttpFailure then handles).
+        // A FAULTED or cancelled fetch does not send (outside the editor — see
+        // AppCheckTokenProvider.SendWithoutTokenOnFault): with no header prod
+        // answers 401, and two of those would file the sighting as permanently
+        // failed over a token that was never minted, not one that was refused. It
+        // is a connectivity failure — the realistic cause is no signal — so it
+        // takes the gentle schedule, and TokenRefreshAttempted is left alone
+        // because no token was rejected. See Job.TokenUnavailableReason.
+        string tokenUnavailable = TokenUnavailableReason(tokenTask);
+        if (tokenUnavailable != null)
+        {
+            LastError = tokenUnavailable;
+            LastFailureWasNetwork = true;
+            setResult(JobResult.TransientFailure);
+            yield break;
+        }
+
+        // A fetch that ran to completion with NO token is sent without the header
+        // and the server gets to decide: that is Firebase not being compiled in,
+        // which a BACKEND_DEBUG backend accepts.
         string appCheckToken = tokenTask.Status == TaskStatus.RanToCompletion ? tokenTask.Result : null;
 
         using (var req = UnityWebRequest.Post(Url, form))
@@ -216,10 +244,10 @@ public class ReportSightingJob : Job
             // routine on mobile data — holds the queue's single execution slot
             // forever and silently stops every other queued sighting. The watchdog
             // aborts only a request that has stopped moving bytes, so a multi-megabyte
-            // original crawling up a weak uplink is left alone; the hard cap is
-            // stretched to ten minutes for the same reason. See Job.Send.
+            // original crawling up a weak uplink is left alone; the hard cap grows
+            // with the photo for the same reason — see HardCapSecondsFor and Job.Send.
             var outcome = new RequestOutcome();
-            yield return Send(req, outcome, stallSeconds: 45f, hardCapSeconds: 600f);
+            yield return Send(req, outcome, stallSeconds: 45f, hardCapSeconds: HardCapSecondsFor(bytes.Length));
 
             if (outcome.Aborted)
             {
@@ -231,9 +259,8 @@ public class ReportSightingJob : Job
 
             if (req.result == UnityWebRequest.Result.Success)
             {
-                try { File.Delete(ImagePath); } catch { /* best effort */ }
-                LastFailureWasNetwork = false;
-                setResult(JobResult.Success);
+                string body = req.downloadHandler != null ? req.downloadHandler.text : null;
+                setResult(CompleteResponse(req.responseCode, body));
                 yield break;
             }
 
@@ -255,6 +282,62 @@ public class ReportSightingJob : Job
     }
 
     /// <summary>
+    /// The hard cap, in seconds, for uploading a photo of <paramref name="byteCount"/>
+    /// bytes: ten minutes, or longer when the photo could not make it up a slow but
+    /// live uplink in that time.
+    ///
+    /// <para>A flat 600 s was wrong for exactly the uploads it was meant to
+    /// protect. The form accepts photos up to 20 MB; at ~10 kB/s an 8 MB original
+    /// needs ~800 s, so it was aborted at 600 s and restarted from byte zero on
+    /// every retry — an upload that could never complete. Budgeting one second per
+    /// 4096 bytes tolerates a link down to ~4 kB/s (20 MB → 5120 s, about 85
+    /// minutes). A socket that has actually wedged is the 45 s stall watchdog's
+    /// job, not this one's, so a generous cap costs nothing there.</para>
+    ///
+    /// <para>Always finite: <see cref="Job.Send"/> casts it to <c>int</c> for
+    /// <c>UnityWebRequest.timeout</c>.</para>
+    /// </summary>
+    internal static float HardCapSecondsFor(int byteCount)
+    {
+        return Mathf.Max(600f, byteCount / 4096f);
+    }
+
+    /// <summary>
+    /// Whether an HTTP-success response is really the sighting endpoint's own:
+    /// 201 (created) or 200 (idempotent replay) with a JSON body carrying a
+    /// <c>"registro"</c> key. Anything else that reaches the job as a 2xx — a
+    /// captive portal's login page, an HTML page reached by following a redirect
+    /// from something in front of the backend — is not proof the photo was stored.
+    /// </summary>
+    internal static bool IsAcceptedResponse(long responseCode, string body)
+    {
+        if (responseCode != 200 && responseCode != 201) return false;
+        return body != null && body.IndexOf("\"registro\"", StringComparison.Ordinal) >= 0;
+    }
+
+    /// <summary>
+    /// Finishes an attempt the transport reported as an HTTP success. The local
+    /// photo is the only copy of the sighting, so it is deleted only once the
+    /// response is recognisably the backend's (<see cref="IsAcceptedResponse"/>);
+    /// otherwise the report is kept and retried on the server schedule, with what
+    /// came back recorded in <see cref="Job.LastError"/>.
+    /// </summary>
+    internal JobResult CompleteResponse(long responseCode, string body)
+    {
+        // A server answered, whatever it said, so never the connectivity schedule.
+        LastFailureWasNetwork = false;
+
+        if (!IsAcceptedResponse(responseCode, body))
+        {
+            LastError = DescribeUnexpectedResponse(responseCode, body);
+            return JobResult.TransientFailure;
+        }
+
+        try { File.Delete(ImagePath); } catch { /* best effort */ }
+        return JobResult.Success;
+    }
+
+    /// <summary>
     /// Decides what a non-success HTTP status means for this job, and records the
     /// one piece of state that decision depends on.
     ///
@@ -273,17 +356,8 @@ public class ReportSightingJob : Job
     /// </summary>
     internal JobResult ClassifyHttpFailure(long responseCode)
     {
-        if (responseCode == 401)
-        {
-            if (TokenRefreshAttempted) return JobResult.PermanentFailure;
-            TokenRefreshAttempted = true;
-            return JobResult.TransientFailure;
-        }
-
-        if (responseCode >= 500 || responseCode == 408 || responseCode == 429 || responseCode == 0)
-            return JobResult.TransientFailure;
-
-        return JobResult.PermanentFailure;
+        // The rule itself lives on Job, shared with DiagnosticsUploadJob.
+        return Job.ClassifyHttpFailure(responseCode, ref TokenRefreshAttempted);
     }
 
     static void AddIfPresent(List<IMultipartFormSection> form, string name, string value)

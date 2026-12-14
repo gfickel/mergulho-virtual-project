@@ -5,7 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using MergulhoVirtual.DesignSystem;
 using MergulhoVirtual.DesignSystem.Gallery;
+using MergulhoVirtual.UI;
 using MergulhoVirtual.UI.Navigation;
 using UnityEditor;
 using UnityEngine;
@@ -89,6 +91,10 @@ namespace MergulhoVirtual.UiShots
             new Subject("mergulho",       ShotKind.Screen, "MergulhoScreen"),
             new Subject("mergulho-card",  ShotKind.Screen, "MergulhoScreen")
                 { VmMethod = "ShowSpecies", VmArgs = new object[] { "tiger_shark" } },
+            // The "Andar livre" chip switched ON (every other Mergulho shot has it
+            // off, which is the default). The chip is not in the V2 Figma, so there
+            // is no frame to compare this one against.
+            new Subject("mergulho-freewalk", ShotKind.Screen, "MergulhoScreen") { FreeWalk = true },
             // The Praia detalhe subjects drive BeachDetailViewModel.ShowBeach,
             // which is the first ViewModel the constructor graph builds. Two
             // beaches on purpose: Sancho is about as full as the content file
@@ -234,6 +240,43 @@ namespace MergulhoVirtual.UiShots
             // emits one naturally-sized PNG per Build*Section (gallery-buttons-light.png, …).
             new Subject("gallery",          ShotKind.Gallery),
             new Subject("gallery-sections", ShotKind.GallerySections),
+
+            // --- Tester builds only: the "Reportar problema" layer -----------
+            // NOT IN THE V2 FIGMA and never drawn in a Play Store build — these
+            // five are the only subjects that switch the diagnostics fixture on,
+            // so every other PNG in the run is what a store build looks like.
+            // `make ds-shots SHOT=diag` renders just these.
+            // LAST IN THE TABLE ON PURPOSE: every string rendered grows the shared
+            // dynamic font atlases, and a different atlas layout moves later
+            // subjects by a pixel here and there. Appended after everything else,
+            // these cannot perturb a single existing PNG.
+            //   diag-button-mergulho  the button over the AR HUD with the species
+            //                         card open: the position has to clear the
+            //                         control strip above it and the card below.
+            //   diag-button-home      the same button over an ordinary page.
+            //   diag-sheet            the open sheet as a returning tester sees it
+            //                         (name saved, screenshot taken, a note typed,
+            //                         the longest status line).
+            //   diag-sheet-first      first run: the name FIELD instead of the
+            //                         one-line summary, no screenshot, and the
+            //                         "uploads suspended" status.
+            new Subject("diag-button-mergulho", ShotKind.Shell, "MergulhoScreen")
+            {
+                Route = AppRoutes.Mergulho,
+                VmMethod = "ShowSpecies",
+                VmArgs = new object[] { "tiger_shark" },
+                Diagnostics = DiagnosticsShot.Button,
+            },
+            new Subject("diag-button-home", ShotKind.Shell, "HomeScreen")
+                { Route = AppRoutes.Home, Diagnostics = DiagnosticsShot.Button },
+            new Subject("diag-sheet", ShotKind.Shell, "HomeScreen")
+                { Route = AppRoutes.Home, Diagnostics = DiagnosticsShot.SheetReturning },
+            new Subject("diag-sheet-first", ShotKind.Shell, "MergulhoScreen")
+                { Route = AppRoutes.Mergulho, Diagnostics = DiagnosticsShot.SheetFirstRun },
+            //   diag-submitted        the moment after "Enviar": sheet closed,
+            //                         confirmation snackbar raised above the bar.
+            new Subject("diag-submitted", ShotKind.Shell, "HomeScreen")
+                { Route = AppRoutes.Home, Diagnostics = DiagnosticsShot.Submitted },
         };
 
         // --- Frame defaults (all overridable; see ReadOptions) ----------------
@@ -252,6 +295,12 @@ namespace MergulhoVirtual.UiShots
         const string ThemeDarkPath = "Assets/DesignSystem/Theme-Dark.tss";
         const string GalleryStylesPath = "Assets/DesignSystem/Gallery/Gallery.uss";
         const string UiScreensDir = "Assets/UI/Screens";
+        /// <summary>The tester report layer's sheet. Under Resources/ (AppUiHost
+        /// loads it at runtime only when the recorder is on), so it is NOT picked
+        /// up by the <see cref="UiScreensDir"/> sweep — and is added here only for
+        /// the subjects that opt in.</summary>
+        const string DiagnosticsStylesPath =
+            "Assets/UI/Resources/" + DiagnosticsReportOverlay.StyleSheetResource + ".uss";
 
         // =====================================================================
         // Entry points
@@ -285,6 +334,8 @@ namespace MergulhoVirtual.UiShots
                         // second instance). Cleared in the finally below.
                         UiShotFixtures.ConditionsUnavailable = subject.ConditionsUnavailable;
                         UiShotFixtures.Offline = subject.Offline;
+                        UiShotFixtures.FreeWalk = subject.FreeWalk;
+                        UiShotFixtures.Diagnostics = subject.Diagnostics;
 
                         switch (subject.Kind)
                         {
@@ -311,6 +362,8 @@ namespace MergulhoVirtual.UiShots
                     {
                         UiShotFixtures.ConditionsUnavailable = false;
                         UiShotFixtures.Offline = false;
+                        UiShotFixtures.FreeWalk = false;
+                        UiShotFixtures.Diagnostics = DiagnosticsShot.Off;
                     }
                 }
             }
@@ -389,6 +442,8 @@ namespace MergulhoVirtual.UiShots
                     router.SetEdgeInsets(options.TopInsetDp, 0f, 0f, options.BottomInsetDp);
                     if (!router.Navigate(subject.Route ?? screen.Key))
                         throw new Exception($"router refused to navigate to '{subject.Route ?? screen.Key}'");
+
+                    AddDiagnosticsLayer(panel, router, options);
                 }
                 else
                 {
@@ -403,6 +458,56 @@ namespace MergulhoVirtual.UiShots
                 InvokeVmCalls(built.ViewModel, subject);
 
                 return panel.Render(options, PngPath(options, subject.Id, theme), subject.Id, theme);
+            }
+        }
+
+        /// <summary>
+        /// The tester-build "Reportar problema" layer, composed exactly as
+        /// <c>AppUiHost.OnEnable</c> composes it: nothing at all unless the
+        /// recorder (here, the fixture) says it is available; otherwise the
+        /// stylesheet on the panel root and the overlay as the router's last
+        /// child, given the raw safe-area insets.
+        ///
+        /// <para>For the sheet subjects it then taps the button's own code path:
+        /// the fixture answers the capture from inside the call, so the sheet is
+        /// up on the panel's overlay layer before the render.</para>
+        /// </summary>
+        static void AddDiagnosticsLayer(ShotPanel panel, MdRouter router, Options options)
+        {
+            var service = (IDiagnostics)UiShotFixtures.Services[typeof(IDiagnostics)];
+            var viewModel = new DiagnosticsReportViewModel(
+                service, () => UiShotFixtures.FixedNowUtc, UiShotFixtures.ToNoronhaLocal);
+            if (!viewModel.IsAvailable) return;
+
+            var styles = Load<StyleSheet>(DiagnosticsStylesPath);
+            if (!panel.Root.styleSheets.Contains(styles)) panel.Root.styleSheets.Add(styles);
+
+            var overlay = new DiagnosticsReportOverlay(viewModel);
+            router.Add(overlay);
+            overlay.SetEdgeInsets(options.TopInsetDp, 0f, 0f, options.BottomInsetDp);
+
+            var shot = UiShotFixtures.Diagnostics;
+            if (shot == DiagnosticsShot.Button) return;
+
+            if (!viewModel.BeginReport() || overlay.Sheet == null)
+                throw new Exception("the diagnostics fixture did not open the report sheet");
+
+            if (shot == DiagnosticsShot.Submitted)
+            {
+                // The snackbar is raised by the navigation bar's measured height,
+                // so the shell has to be laid out before the submit — as it always
+                // is on a device, where "Enviar" is a tap on a rendered sheet.
+                panel.Pump();
+                viewModel.Submit();
+                return;
+            }
+
+            if (shot == DiagnosticsShot.SheetReturning)
+            {
+                // Through the field, the way a tester's typing arrives — the
+                // ViewModel does not push text into the view.
+                var note = overlay.Sheet.Q<MdTextField>(className: DiagnosticsReportOverlay.NoteClassName);
+                if (note != null) note.Value = UiShotFixtures.DiagnosticsSampleNote;
             }
         }
 
@@ -961,6 +1066,15 @@ namespace MergulhoVirtual.UiShots
         /// <summary>Report no network link, which turns the failure above into the
         /// offline variant.</summary>
         public bool Offline;
+
+        /// <summary>Report the AR view mode as free walk for this subject only, so
+        /// the Mergulho HUD's chip renders selected.</summary>
+        public bool FreeWalk;
+
+        /// <summary>Shell subjects only — switch the tester-build "Reportar
+        /// problema" layer on, in the given state. Off (the default) adds nothing,
+        /// which is what every other subject renders.</summary>
+        public DiagnosticsShot Diagnostics;
 
         public Subject(string id, ShotKind kind, string screenTypeName = null)
             {

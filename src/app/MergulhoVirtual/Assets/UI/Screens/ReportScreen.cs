@@ -54,6 +54,12 @@ namespace MergulhoVirtual.UI
         /// left".</summary>
         const string ExitRoute = AppRoutes.Home;
 
+        /// <summary>Marker classes on the two identity fields, so a test (or a
+        /// stylesheet) can tell them apart — they are otherwise the same
+        /// <see cref="MdTextField"/> twice. No USS rule uses them today.</summary>
+        internal const string NameFieldClassName = "mv-report__field--name";
+        internal const string EmailFieldClassName = "mv-report__field--email";
+
         readonly ReportViewModel vm;
 
         readonly VisualElement content;
@@ -76,6 +82,19 @@ namespace MergulhoVirtual.UI
         readonly VisualElement pendingList;
 
         IVisualElementScheduledItem exitTimer;
+
+        /// <summary>
+        /// True from the moment a submit is accepted until this visit ends
+        /// (<see cref="CancelExit"/>: the next <see cref="OnEnter"/>,
+        /// <see cref="OnExit"/>, or a detach). While it is set the submit button is
+        /// inert — see <see cref="OnSubmit"/>.
+        ///
+        /// <para>A flag of its own rather than <c>exitTimer != null</c>, because
+        /// the timer only exists on a panel: detached (EditMode) the exit is
+        /// requested synchronously and no timer is ever created, yet the screen
+        /// is just as much "on its way out".</para>
+        /// </summary>
+        bool exitPending;
         Texture2D photoTexture;
         string photoTexturePath;
         bool statusIsError;
@@ -396,12 +415,24 @@ namespace MergulhoVirtual.UI
             var section = MakeSection(
                 ReportViewModel.IdentitySectionTitle, ReportViewModel.IdentitySectionOptionalNote);
 
+            // MdTextField has no length or keyboard API of its own; both are
+            // properties of the Unity TextField it wraps — the same reach
+            // DiagnosticsReportOverlay makes for its note and name fields.
             var name = MakeIdentityField(ReportViewModel.NamePlaceholder, "person");
+            name.AddToClassList(NameFieldClassName);
+            name.Q<TextField>().maxLength = ReportViewModel.MaxReporterNameLength;
             name.ValueChanged += value => vm.ReporterName = value;
             section.Add(name);
 
             var email = MakeIdentityField(ReportViewModel.EmailPlaceholder, "mail");
+            email.AddToClassList(EmailFieldClassName);
             email.AddToClassList("mv-report__field--gutter"); // USS has no `gap`.
+            var emailInput = email.Q<TextField>();
+            emailInput.maxLength = ReportViewModel.MaxReporterEmailLength;
+            // The on-screen keyboard with "@" and "." on the first page. It changes
+            // which keys are offered and nothing else: the address is not validated
+            // here or anywhere (it is optional, and the backend takes it as given).
+            emailInput.keyboardType = TouchScreenKeyboardType.EmailAddress;
             email.ValueChanged += value => vm.ReporterEmail = value;
             section.Add(email);
 
@@ -516,9 +547,21 @@ namespace MergulhoVirtual.UI
         /// <c>LastSubmitAccepted</c>) does that — the event fires for one of them
         /// and not the other. The screen is the only caller of Submit, so nothing
         /// is missed by not listening.</para>
+        ///
+        /// <para><b>A tap while the exit is pending is ignored.</b> An accepted
+        /// submit resets the form, and the screen stays up for
+        /// <see cref="SubmitExitDelayMs"/> so the notice can be read. A second tap
+        /// in that window used to call <c>Submit</c> again on the form it had just
+        /// emptied, which fails validation — so the green "Enviando avistamento…"
+        /// was replaced by a red "Adicione uma foto…" for the last second before
+        /// the screen left anyway, and a report that WAS queued read as a failure.
+        /// There is nothing left to submit until the next visit, so the tap does
+        /// nothing at all.</para>
         /// </summary>
         void OnSubmit()
         {
+            if (exitPending) return;
+
             bool accepted = vm.Submit();   // raises Changed → Render() with the new status
             statusIsError = !accepted;     // both refusals read as errors, the success does not
             RenderStatus();
@@ -540,21 +583,37 @@ namespace MergulhoVirtual.UI
         void ScheduleExit()
         {
             CancelExit();
+            exitPending = true;
             // Detached (EditMode tests): there is no panel to show the status on and
             // no scheduler to run, so the exit is immediate rather than lost.
+            // exitPending deliberately stays set afterwards: with no clock, "inside
+            // the exit delay" has no end short of the visit ending, which is exactly
+            // the double tap this flag exists for. A host that honours the request
+            // clears it through OnExit → CancelExit.
             if (panel == null)
             {
                 NavigationRequested?.Invoke(ExitRoute);
                 return;
             }
-            exitTimer = schedule.Execute(() => NavigationRequested?.Invoke(ExitRoute))
+            exitTimer = schedule.Execute(() =>
+                {
+                    NavigationRequested?.Invoke(ExitRoute);
+                    // Normally the host has navigated by now and OnExit already ran
+                    // CancelExit. If nobody acted on the request the screen is still
+                    // up, and it must not be left with a submit button that is dead
+                    // until the next visit.
+                    CancelExit();
+                })
                 .StartingIn(SubmitExitDelayMs);
         }
 
+        /// <summary>Ends the pending exit, if any, and with it the window in which
+        /// the submit button is inert.</summary>
         void CancelExit()
         {
             exitTimer?.Pause();
             exitTimer = null;
+            exitPending = false;
         }
 
         // ---- Pending feed ---------------------------------------------------
@@ -811,6 +870,30 @@ namespace MergulhoVirtual.UI
         /// read-only and never written back — the upload path uploads the ORIGINAL
         /// file and any re-encode here would be invisible to it (CLAUDE.md, "EXIF
         /// is load-bearing").
+        ///
+        /// <para><b>The mip chain stays.</b> The tile is about 110dp wide and a
+        /// phone photo is minified some tenfold into it; without mips that is plain
+        /// bilinear over a 10:1 reduction, which aliases (measurably harsher even
+        /// on the 16:1 screenshot fixture). Dropping the chain would save a quarter
+        /// of the texture's memory and was tried and reverted for that reason: the
+        /// real saving is a smaller decode, below.</para>
+        ///
+        /// <para><b>Two limits, stated so nobody assumes they are handled:</b></para>
+        /// <list type="bullet">
+        /// <item>It is still a <b>full-resolution decode on the main thread</b>: a
+        /// 12 MP photo is 36–48 MB of pixels (3 or 4 bytes each, by file type) and
+        /// a visible hitch when it is picked, for a tile a few hundred pixels
+        /// across, and it is held (plus its mips) for as long as a photo is attached,
+        /// across trips to other tabs, AR included.</item>
+        /// <item><c>LoadImage</c> <b>ignores the EXIF orientation tag</b>, so a
+        /// photo stored rotated (most portrait phone shots) shows rotated in the
+        /// tile. The upload is unaffected — it sends the original file, tag and
+        /// all.</item>
+        /// </list>
+        /// <para>Both want a downscaled, orientation-aware decode, which only the
+        /// native gallery plugin can do — and that lives in Assembly-CSharp, which
+        /// this assembly may not reference. It would arrive as a thumbnail method
+        /// on <see cref="IPhotoPicker"/>, not as code here.</para>
         /// </summary>
         static Texture2D LoadTexture(string path)
         {

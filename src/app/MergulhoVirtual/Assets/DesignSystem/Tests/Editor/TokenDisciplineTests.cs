@@ -126,5 +126,71 @@ namespace MergulhoVirtual.DesignSystem.Tests
                     Assert.That(text, Does.Contain(token), $"Theme-{theme} does not import {token}");
             }
         }
+
+        // ---- Interaction-state layers ---------------------------------------
+
+        static string StateTokenValue(string name)
+        {
+            string text = File.ReadAllText(Path.Combine(DesignSystemPath, "Tokens", "_state.uss"));
+            var m = Regex.Match(text, Regex.Escape(name) + @"\s*:\s*([0-9.]+)\s*;");
+            Assert.That(m.Success, Is.True, name + " is not defined in _state.uss");
+            return m.Groups[1].Value;
+        }
+
+        /// <summary>
+        /// The focus layer is deliberately invisible. This app has no keyboard or d-pad
+        /// navigation, so the only thing that ever focuses a control is a tap — and
+        /// nothing blurs it afterwards. At M3's 0.10 (the same value as pressed) the
+        /// last-tapped chip, button or card therefore kept a pressed-looking veil until
+        /// something else was touched. If this fails because someone restored 0.10,
+        /// read the comment in _state.uss first: the rules are all still in place so
+        /// that restoring it is one token, but it needs a touch-vs-key distinction with it.
+        /// </summary>
+        [Test]
+        public void FocusStateLayer_IsInvisible_BecauseOnlyATapEverFocusesAControlHere()
+        {
+            Assert.That(float.Parse(StateTokenValue("--md-sys-state-focus-opacity"),
+                    System.Globalization.CultureInfo.InvariantCulture), Is.Zero);
+            // The feedback that IS wanted is untouched.
+            Assert.That(StateTokenValue("--md-sys-state-hover-opacity"), Is.EqualTo("0.08"));
+            Assert.That(StateTokenValue("--md-sys-state-pressed-opacity"), Is.EqualTo("0.10"));
+        }
+
+        /// <summary>
+        /// A zero focus layer is only safe because of rule ORDER. A pointer-down both
+        /// focuses and presses a control, the three state rules have equal specificity,
+        /// and the later one wins — so every sheet must declare <c>:focus</c> BEFORE
+        /// <c>:active</c>, or the invisible focus layer would override the pressed one
+        /// and tapping would give no feedback at all. Each sheet also keeps its
+        /// <c>:focus</c> rule (rather than dropping it now that it resolves to 0), so
+        /// restoring a visible focus state stays a one-token change.
+        /// </summary>
+        [Test]
+        public void EveryStateLayerSheet_DeclaresFocusBeforePressed_SoATapStillShowsPressed()
+        {
+            var usage = new Regex(@"opacity:\s*var\(--md-sys-state-(hover|focus|pressed)-opacity\)");
+            var failures = new List<string>();
+            int sheetsWithFocus = 0;
+
+            foreach (var file in ComponentUssFiles())
+            {
+                var states = usage.Matches(File.ReadAllText(file)).Select(m => m.Groups[1].Value).ToList();
+                if (!states.Contains("focus"))
+                    continue;
+                sheetsWithFocus++;
+                for (int i = 0; i < states.Count; i++)
+                {
+                    if (states[i] != "focus")
+                        continue;
+                    if (i + 1 >= states.Count || states[i + 1] != "pressed")
+                        failures.Add($"{Path.GetFileName(file)}: a :focus state-layer rule is not followed " +
+                                     "by its :active (pressed) rule — [" + string.Join(", ", states) + "]");
+                }
+            }
+
+            Assert.That(failures, Is.Empty, string.Join("\n", failures));
+            Assert.That(sheetsWithFocus, Is.GreaterThanOrEqualTo(17),
+                "the :focus state-layer rules are kept on purpose — see _state.uss");
+        }
     }
 }
