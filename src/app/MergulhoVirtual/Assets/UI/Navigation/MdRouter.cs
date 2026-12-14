@@ -49,6 +49,19 @@ namespace MergulhoVirtual.UI.Navigation
         };
     }
 
+    /// <summary>What <see cref="MdRouter.HandleSystemBack"/> did with a press.</summary>
+    public enum SystemBackResult
+    {
+        /// <summary>The router navigated; the press is spent.</summary>
+        Handled,
+
+        /// <summary>
+        /// Nothing was left to go back to — the start destination's root is
+        /// showing. The host is expected to leave the app.
+        /// </summary>
+        LeaveApp,
+    }
+
     /// <summary>
     /// App shell: a screen container stacked above a persistent
     /// <see cref="MdNavigationBar"/>. Owns which <see cref="IAppScreen"/> is
@@ -285,8 +298,9 @@ namespace MergulhoVirtual.UI.Navigation
 
         /// <summary>
         /// Pops the back stack and puts the screen back at the scroll offset it was
-        /// left at. Returns false and does nothing when the stack is empty —
-        /// Android's system back button is deliberately not wired here.
+        /// left at. Returns false and does nothing when the stack is empty — this
+        /// is the in-app back arrow's operation; what Android's system Back button
+        /// does on top of it is <see cref="HandleSystemBack"/>.
         /// </summary>
         public bool Back()
         {
@@ -306,6 +320,37 @@ namespace MergulhoVirtual.UI.Navigation
             // that navigated again from inside Activate.
             if (savedScroll.HasValue && current == key) RestoreScroll(screens[key], savedScroll.Value);
             return true;
+        }
+
+        /// <summary>
+        /// Android's system Back button, as far as the router is concerned (the
+        /// host has already given the keyboard and any open modal their turn).
+        /// The platform convention for an app with a bottom bar:
+        /// <list type="number">
+        /// <item>on a sub-screen, pop it — the same thing its own back arrow does,
+        /// scroll restore included;</item>
+        /// <item>on the root of any other destination, go to the <b>start
+        /// destination</b> (the first tab — Início);</item>
+        /// <item>on the start destination's root, report
+        /// <see cref="SystemBackResult.LeaveApp"/> and change nothing. Leaving is
+        /// the host's job: the router is plain UI code and knows no Activity.</item>
+        /// </list>
+        ///
+        /// <para>Step 2 is one hop, not a walk back through every tab visited:
+        /// <see cref="Navigate"/> clears the stack, so bottom-bar taps never pile up
+        /// history, and Back from anywhere is at most "pop, pop, home, out".</para>
+        /// </summary>
+        public SystemBackResult HandleSystemBack()
+        {
+            if (Back()) return SystemBackResult.Handled;
+
+            string start = tabs.Count > 0 ? tabs[0].Route : null;
+            if (start != null && current != start && IsRegistered(start))
+            {
+                Navigate(start);
+                return SystemBackResult.Handled;
+            }
+            return SystemBackResult.LeaveApp;
         }
 
         // ---- Scroll restore on Back -------------------------------------------

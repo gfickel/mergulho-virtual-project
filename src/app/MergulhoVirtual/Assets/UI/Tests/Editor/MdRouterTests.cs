@@ -288,6 +288,107 @@ namespace MergulhoVirtual.UI.Tests
             Assert.IsNull(router.Current);
         }
 
+        // ---- System Back (Android) -------------------------------------------
+
+        [Test]
+        public void SystemBack_OnASubScreen_PopsItLikeTheBackArrow()
+        {
+            RegisterAll();
+            router.Navigate(AppRoutes.Praias);
+            router.Push(AppRoutes.PraiaDetalhe);
+
+            Assert.AreEqual(SystemBackResult.Handled, router.HandleSystemBack());
+
+            Assert.AreEqual(AppRoutes.Praias, router.Current);
+            Assert.AreEqual(0, router.StackDepth);
+            Assert.AreEqual(2, router.NavigationBar.SelectedIndex, "still on the Praias tab");
+        }
+
+        [Test]
+        public void SystemBack_OnAnotherTabsRoot_GoesToTheStartDestination()
+        {
+            RegisterAll();
+            router.Navigate(AppRoutes.Praias);
+            log.Clear();
+
+            Assert.AreEqual(SystemBackResult.Handled, router.HandleSystemBack());
+
+            Assert.AreEqual(AppRoutes.Home, router.Current);
+            Assert.AreEqual(AppRoutes.Home, router.CurrentTab);
+            Assert.AreEqual(0, router.NavigationBar.SelectedIndex, "the bar follows");
+            CollectionAssert.AreEqual(
+                new[] { "exit:" + AppRoutes.Praias, "enter:" + AppRoutes.Home }, log);
+        }
+
+        [Test]
+        public void SystemBack_OnTheStartDestination_AsksToLeaveAndChangesNothing()
+        {
+            RegisterAll();
+            router.Navigate(AppRoutes.Home);
+            log.Clear();
+            routeEvents.Clear();
+
+            Assert.AreEqual(SystemBackResult.LeaveApp, router.HandleSystemBack());
+
+            Assert.AreEqual(AppRoutes.Home, router.Current);
+            CollectionAssert.IsEmpty(log);
+            CollectionAssert.IsEmpty(routeEvents);
+        }
+
+        /// <summary>
+        /// The whole walk out of the app from two levels deep on a non-start tab:
+        /// pop, pop, home, out — never a tour of the tabs visited on the way in.
+        /// </summary>
+        [Test]
+        public void SystemBack_WalksOut_PopThenHomeThenLeave()
+        {
+            RegisterAll();
+            var especie = new FakeScreen(AppRoutes.Especie, log);
+            router.Register(especie);
+            router.Navigate(AppRoutes.Mergulho);
+            router.Navigate(AppRoutes.Praias);
+            router.Push(AppRoutes.PraiaDetalhe);
+            router.Push(AppRoutes.Especie);
+
+            Assert.AreEqual(SystemBackResult.Handled, router.HandleSystemBack());
+            Assert.AreEqual(AppRoutes.PraiaDetalhe, router.Current);
+            Assert.AreEqual(SystemBackResult.Handled, router.HandleSystemBack());
+            Assert.AreEqual(AppRoutes.Praias, router.Current);
+            Assert.AreEqual(SystemBackResult.Handled, router.HandleSystemBack());
+            Assert.AreEqual(AppRoutes.Home, router.Current, "not Mergulho: tab taps leave no history");
+            Assert.AreEqual(SystemBackResult.LeaveApp, router.HandleSystemBack());
+            Assert.AreEqual(AppRoutes.Home, router.Current);
+        }
+
+        /// <summary>A sub-screen reached with no stack under it (Navigate, not Push)
+        /// still has somewhere to go: the start destination.</summary>
+        [Test]
+        public void SystemBack_OnASubScreenWithAnEmptyStack_GoesToTheStartDestination()
+        {
+            RegisterAll();
+            router.Navigate(AppRoutes.PraiaDetalhe);
+
+            Assert.AreEqual(SystemBackResult.Handled, router.HandleSystemBack());
+            Assert.AreEqual(AppRoutes.Home, router.Current);
+        }
+
+        [Test]
+        public void SystemBack_WithNoStartScreenRegistered_AsksToLeave()
+        {
+            router.Register(praias);
+            router.Navigate(AppRoutes.Praias);
+
+            Assert.AreEqual(SystemBackResult.LeaveApp, router.HandleSystemBack());
+            Assert.AreEqual(AppRoutes.Praias, router.Current);
+        }
+
+        [Test]
+        public void SystemBack_BeforeAnyNavigation_AsksToLeave()
+        {
+            Assert.AreEqual(SystemBackResult.LeaveApp, router.HandleSystemBack());
+            Assert.IsNull(router.Current);
+        }
+
         [Test]
         public void Navigate_ClearsAPendingBackStack()
         {

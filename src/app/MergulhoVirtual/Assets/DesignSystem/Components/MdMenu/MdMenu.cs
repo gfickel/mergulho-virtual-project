@@ -55,6 +55,84 @@ namespace MergulhoVirtual.DesignSystem
             element.style.right = 0;
             element.style.bottom = 0;
         }
+
+        // ---- Back-dismissal -------------------------------------------------
+
+        readonly struct Modal
+        {
+            public readonly Func<bool> IsLive;
+            public readonly Action Close;
+
+            public Modal(Func<bool> isLive, Action close)
+            {
+                IsLive = isLive;
+                Close = close;
+            }
+        }
+
+        // Open modals, oldest first. Static like the layer lookup above: there is
+        // one answer to "what is the topmost thing on screen" per app, and the
+        // host that asks (Android's Back button) has no element to start from.
+        static readonly List<Modal> modals = new List<Modal>();
+
+        /// <summary>Number of registered modals, live or not. Test seam.</summary>
+        internal static int ModalCount => modals.Count;
+
+        /// <summary>
+        /// Called by a modal (menu, dialog, bottom sheet) when it is shown, so the
+        /// system Back button can dismiss it. <paramref name="close"/> must be the
+        /// same delegate later passed to <see cref="UnregisterModal"/>, and must do
+        /// what a tap on the modal's scrim does.
+        ///
+        /// <para><paramref name="isLive"/> answers "is this modal still on a
+        /// panel". It exists because a modal can disappear without closing: the
+        /// host rebuilds its visual tree (UIDocument tears it down on deactivate)
+        /// and the overlay layer goes with it, no <c>Close()</c> called. Such an
+        /// entry must be skipped — and dropped — rather than swallow a Back press
+        /// to dismiss something nobody can see.</para>
+        /// </summary>
+        internal static void RegisterModal(Func<bool> isLive, Action close)
+        {
+            if (close == null) return;
+            modals.Add(new Modal(isLive, close));
+        }
+
+        /// <summary>Called by a modal when it closes, however it closed.</summary>
+        internal static void UnregisterModal(Action close)
+        {
+            for (int i = modals.Count - 1; i >= 0; i--)
+            {
+                if (modals[i].Close == close)
+                {
+                    modals.RemoveAt(i);
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Closes the most recently opened modal that is still on screen, exactly
+        /// as a tap on its scrim would. Returns false when there is none — the
+        /// caller then does whatever Back means with nothing in the way.
+        ///
+        /// <para>One modal per call: a menu opened from inside a sheet takes one
+        /// press, the sheet a second.</para>
+        /// </summary>
+        public static bool DismissTopmost()
+        {
+            while (modals.Count > 0)
+            {
+                var top = modals[modals.Count - 1];
+                // Removed BEFORE Close runs, so the Close → UnregisterModal call
+                // finds nothing and a Close that throws cannot leave the entry
+                // behind to be retried on every later press.
+                modals.RemoveAt(modals.Count - 1);
+                if (top.IsLive != null && !top.IsLive()) continue;
+                top.Close();
+                return true;
+            }
+            return false;
+        }
     }
 
     /// <summary>
@@ -145,6 +223,7 @@ namespace MergulhoVirtual.DesignSystem
             _layer.Add(_scrim);
             _layer.Add(_menu);
             _menu.RegisterCallback<GeometryChangedEvent>(_ => Reposition());
+            MdOverlay.RegisterModal(IsOnPanel, Close);
         }
 
         /// <summary>
@@ -268,11 +347,14 @@ namespace MergulhoVirtual.DesignSystem
             return true;
         }
 
+        bool IsOnPanel() => _scrim.panel != null;
+
         public void Close()
         {
             if (_closed)
                 return;
             _closed = true;
+            MdOverlay.UnregisterModal(Close);
             _scrim.RemoveFromHierarchy();
             _menu.RemoveFromHierarchy();
             Closed?.Invoke();

@@ -533,6 +533,77 @@ namespace MergulhoVirtual.DesignSystem.Tests
             Assert.That(layer.Q<VisualElement>(className: MdDialog.UssClassName), Is.Null);
         }
 
+        /// <summary>
+        /// Android's Back button, as the host forwards it: each press closes the
+        /// topmost modal the way a tap on its scrim would — no action raised —
+        /// and only once nothing is open does the press report "not mine".
+        /// </summary>
+        [UnityTest]
+        public IEnumerator SystemBack_ClosesTheTopmostModal_OnePerPress()
+        {
+            var anchor = new MdButton { Text = "Abrir" };
+            yield return Mount(anchor);
+            while (MdOverlay.DismissTopmost()) { }   // static stack: start clean
+
+            int confirmed = 0, dismissed = 0, dialogClosed = 0, sheetClosed = 0, menuClosed = 0, selected = 0;
+            var sheet = MdBottomSheet.Open(anchor);
+            sheet.Closed += () => sheetClosed++;
+            var dialog = MdDialog.Open(anchor, "Descartar registro?", "",
+                "Sim", () => confirmed++, "Não", () => dismissed++);
+            dialog.Closed += () => dialogClosed++;
+            var menu = MdMenu.Open(anchor, new[] { "Sancho", "Porto" }, 0, _ => selected++);
+            menu.Closed += () => menuClosed++;
+            yield return null;
+
+            var layer = _document.rootVisualElement.Q<VisualElement>(className: MdOverlay.LayerClassName);
+
+            Assert.That(MdOverlay.DismissTopmost(), Is.True);
+            Assert.That(menuClosed, Is.EqualTo(1), "the menu was opened last, so it goes first");
+            Assert.That(selected, Is.Zero, "Back selects nothing");
+            Assert.That(dialogClosed + sheetClosed, Is.Zero);
+            Assert.That(layer.Q<VisualElement>(className: MdMenu.UssClassName), Is.Null, "menu removed");
+
+            Assert.That(MdOverlay.DismissTopmost(), Is.True);
+            Assert.That(dialogClosed, Is.EqualTo(1));
+            Assert.That(confirmed + dismissed, Is.Zero, "like the scrim: neither action is raised");
+            Assert.That(sheetClosed, Is.Zero);
+            Assert.That(layer.Q<VisualElement>(className: MdDialog.UssClassName), Is.Null, "dialog removed");
+
+            Assert.That(MdOverlay.DismissTopmost(), Is.True);
+            Assert.That(sheetClosed, Is.EqualTo(1));
+            Assert.That(layer.Q<VisualElement>(className: MdBottomSheet.UssClassName), Is.Null, "sheet removed");
+
+            Assert.That(MdOverlay.DismissTopmost(), Is.False, "nothing open: the press belongs to navigation");
+        }
+
+        /// <summary>
+        /// A modal dismissed the ordinary way must be gone from the Back stack
+        /// too, and one whose panel was torn down under it (the shell rebuilding
+        /// its tree) must not swallow a press.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator SystemBack_IgnoresModalsAlreadyClosedOrTornDown()
+        {
+            var anchor = new MdButton { Text = "Abrir" };
+            yield return Mount(anchor);
+            while (MdOverlay.DismissTopmost()) { }
+
+            var closedByHand = MdDialog.Open(anchor, "Enviar?", "", "Enviar");
+            closedByHand.Close();
+            Assert.That(MdOverlay.DismissTopmost(), Is.False, "closed normally: nothing left to dismiss");
+
+            int closed = 0;
+            var orphan = MdBottomSheet.Open(anchor);
+            orphan.Closed += () => closed++;
+            yield return null;
+            _document.rootVisualElement.Clear();   // what AppUiHost.OnDisable/OnEnable does
+            yield return null;
+
+            Assert.That(MdOverlay.DismissTopmost(), Is.False, "torn down with the tree: not on screen, not dismissed");
+            Assert.That(closed, Is.Zero);
+            Assert.That(MdOverlay.ModalCount, Is.Zero);
+        }
+
         [UnityTest]
         public IEnumerator MdDialog_ScrimTapClosesWithoutActions()
         {

@@ -438,30 +438,49 @@ public class AppUiHost : MonoBehaviour
 
     /// <summary>
     /// Android's system Back button, which the Input System reports as the
-    /// Escape key. <b>The shell still does not navigate on it</b> — that is the
-    /// standing decision recorded on <see cref="MdRouter.Back"/>, and this does
-    /// not change it. The one thing that consumes a press is the tester report
-    /// sheet: while it is up, Back closes it and cancels the report, exactly like
-    /// its "Cancelar". With the sheet down (and in every build without the
-    /// tester UI) a press does what it did before: nothing.
+    /// Escape key (with predictive-back support on, Unity registers the
+    /// <c>OnBackInvokedCallback</c> itself and turns it into that key). Each
+    /// press goes to the first taker, innermost first:
+    /// <list type="number">
+    /// <item>the on-screen keyboard — Android closes it and normally never
+    /// forwards the key; the explicit check is for when it is forwarded anyway,
+    /// so the press cannot also close the sheet the user was typing into;</item>
+    /// <item>the tester report sheet, which cancels its report exactly like its
+    /// "Cancelar";</item>
+    /// <item>any other open modal — menu, dialog, bottom sheet — closed as a tap
+    /// on its scrim would (<see cref="MergulhoVirtual.DesignSystem.MdOverlay.DismissTopmost"/>);</item>
+    /// <item>the router: pop a sub-screen, else go to Início, else nothing is
+    /// left and the app is left (<see cref="MdRouter.HandleSystemBack"/>).</item>
+    /// </list>
+    ///
+    /// <para>While the splash owns the screen the shell is hidden and there is
+    /// nothing to go back to, so a press leaves the app.</para>
     ///
     /// <para>Polled from the Input System rather than taken from a UI Toolkit
     /// <c>NavigationCancelEvent</c>: that event goes to whichever element has
     /// focus, so it would depend on where focus happened to be left.</para>
     ///
-    /// <para>A press while the on-screen keyboard is up belongs to the keyboard
-    /// (Android closes it and normally never forwards the key). The explicit
-    /// check is for the case where it is forwarded anyway: closing the sheet on
-    /// that press would throw away a note the tester was in the middle of
-    /// typing.</para>
+    /// <para>The same key drives the editor and the Windows review build, where
+    /// Escape walks back the same way and the last step is a no-op.</para>
+    ///
+    /// <para>On Android the first press of a session would be lost without
+    /// <see cref="AndroidSystemBack"/> priming the keyboard device at startup —
+    /// read its comment before touching how this key is read.</para>
     /// </summary>
     void PollBackButton()
     {
-        if (diagnosticsOverlay == null) return;
         Keyboard keyboard = Keyboard.current;
         if (keyboard == null || !keyboard.escapeKey.wasPressedThisFrame) return;
         if (TouchScreenKeyboard.visible) return;
-        diagnosticsOverlay.HandleBackPressed();
+        if (diagnosticsOverlay != null && diagnosticsOverlay.HandleBackPressed()) return;
+        if (MergulhoVirtual.DesignSystem.MdOverlay.DismissTopmost()) return;
+
+        if (router == null || !IsShellVisible())
+        {
+            AndroidSystemBack.LeaveApp();
+            return;
+        }
+        if (router.HandleSystemBack() == SystemBackResult.LeaveApp) AndroidSystemBack.LeaveApp();
     }
 
     // ---- Screen registration ------------------------------------------------
@@ -1088,6 +1107,12 @@ public class AppUiHost : MonoBehaviour
         root.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
     }
 
+    bool IsShellVisible()
+    {
+        var root = document != null ? document.rootVisualElement : null;
+        return root != null && root.style.display.value != DisplayStyle.None;
+    }
+
     // ---- Insets -------------------------------------------------------------
 
     void OnRootGeometryChanged(GeometryChangedEvent _) => ApplyEdgeInsets();
@@ -1144,8 +1169,29 @@ public class AppUiHost : MonoBehaviour
         // to it. It gets the RAW insets — its sheet covers the navigation bar, so
         // it has to clear the home indicator itself.
         diagnosticsOverlay?.SetEdgeInsets(top, left, right, bottom);
+
+        // One line per CHANGE, not per call (this runs on every geometry event).
+        // On Android the expected reading is all zeros: with the system bars
+        // showing, Unity insets its own view between them, so the surface starts
+        // below the status bar and ends above the navigation bar. A non-zero top
+        // here on a phone means that stopped being true — and the page would be
+        // padding for a bar it is no longer under.
+        var insets = new Vector4(top, left, right, bottom);
+        var screen = new Vector2Int(Screen.width, Screen.height);
+        if (insets != loggedInsets || screen != loggedScreen)
+        {
+            loggedInsets = insets;
+            loggedScreen = screen;
+            Debug.Log($"[AppUiHost] edge insets (dp) top={top:0.#} left={left:0.#} right={right:0.#} bottom={bottom:0.#}" +
+                      $" | screen={screen.x}x{screen.y}px safeArea={safe} fullScreen={Screen.fullScreen}");
+        }
 #endif
     }
+
+#if !(UNITY_STANDALONE && !UNITY_EDITOR)
+    Vector4 loggedInsets = new Vector4(-1f, -1f, -1f, -1f);
+    Vector2Int loggedScreen;
+#endif
 
     static Sprite LoadBeachSprite(string imageName) =>
         string.IsNullOrEmpty(imageName) ? null : Resources.Load<Sprite>("Beaches/" + imageName);

@@ -7,7 +7,13 @@
          App UI 1.x install that no longer ships that class (App UI 2.x doesn't
          override the manifest) and crashed every device build with
          ClassNotFoundException at launch. -->
-    <activity android:name="com.unity3d.player.UnityPlayerGameActivity" android:theme="@style/BaseUnityGameActivityTheme" android:configChanges="fontScale|keyboard|keyboardHidden|locale|mnc|mcc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|touchscreen">
+    <!-- MergulhoVirtualTheme = Unity's BaseUnityGameActivityTheme plus the colour
+         of Android's status and navigation bars. It is NOT defined anywhere under
+         Assets/Plugins: Assets/Editor/AndroidSystemBarsTheme.cs writes it into the
+         generated Gradle project on every build (it has to inherit a style that
+         only exists there). The bars are visible because Player Settings > Hide
+         Navigation Bar is off, not because of this theme. -->
+    <activity android:name="com.unity3d.player.UnityPlayerGameActivity" android:theme="@style/MergulhoVirtualTheme" android:configChanges="fontScale|keyboard|keyboardHidden|locale|mnc|mcc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|touchscreen">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />

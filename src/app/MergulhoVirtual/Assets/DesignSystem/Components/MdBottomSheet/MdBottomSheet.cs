@@ -89,13 +89,17 @@ namespace MergulhoVirtual.DesignSystem
 
             layer.Add(_scrim);
             layer.Add(_holder);
+            MdOverlay.RegisterModal(IsOnPanel, Close);
         }
+
+        bool IsOnPanel() => _scrim != null && _scrim.panel != null;
 
         public void Close()
         {
             if (_closed)
                 return;
             _closed = true;
+            MdOverlay.UnregisterModal(Close);
             _scrim?.RemoveFromHierarchy();
             if (_holder != null)
                 _holder.RemoveFromHierarchy();
