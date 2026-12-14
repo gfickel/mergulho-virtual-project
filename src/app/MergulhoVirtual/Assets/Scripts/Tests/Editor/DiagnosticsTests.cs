@@ -1572,6 +1572,184 @@ public class DiagnosticsTests
         Assert.IsFalse(status.UploadsSuspended, "a 5xx is the server having a bad day, not a refusal");
     }
 
+    // =====================================================================
+    // Navigation hitch (the `nav` event)
+    //
+    // DiagRecorder.Step is a private MonoBehaviour method that only runs in a
+    // player loop, so these drive the piece it delegates to — DiagNavHitch, one
+    // Step per frame — and the controller method that writes the event.
+    // =====================================================================
+
+    [Test]
+    public void Nav_TheFirstRouteSeenAfterStartup_IsNotANavigation()
+    {
+        var nav = new DiagNavHitch();
+
+        Assert.IsFalse(nav.Step("", 0.016f, out _), "no route known yet");
+        Assert.IsFalse(nav.Step(null, 0.016f, out _));
+        for (int i = 0; i < 10; i++)
+            Assert.IsFalse(nav.Step("home", 0.5f, out _), "the route the app started on, however slow its first frames");
+        Assert.IsFalse(nav.IsCapturing);
+    }
+
+    [Test]
+    public void Nav_ARouteChange_ReportsTheNextThreeFrames_AndTheirMax()
+    {
+        var nav = new DiagNavHitch();
+        nav.Step("home", 0.016f, out _);
+
+        // The frame the change is noticed in: its delta is the frame BEFORE the
+        // navigation, so it is not part of the window.
+        Assert.IsFalse(nav.Step("praias", 0.900f, out _));
+        Assert.IsTrue(nav.IsCapturing);
+
+        Assert.IsFalse(nav.Step("praias", 0.120f, out _));
+        Assert.IsFalse(nav.Step("praias", 0.040f, out _));
+        Assert.IsTrue(nav.Step("praias", 0.008f, out DiagNavHitch.Sample sample), "third frame completes the window");
+
+        Assert.AreEqual("praias", sample.To);
+        Assert.AreEqual(120.0, sample.Frame1Ms, 1e-3);
+        Assert.AreEqual(40.0, sample.Frame2Ms, 1e-3);
+        Assert.AreEqual(8.0, sample.Frame3Ms, 1e-3);
+        Assert.AreEqual(120.0, sample.MaxMs, 1e-3);
+
+        Assert.IsFalse(nav.IsCapturing);
+        Assert.IsFalse(nav.Step("praias", 0.5f, out _), "one event per navigation");
+    }
+
+    [Test]
+    public void Nav_TheMaxIsWhicheverFrameWasLongest()
+    {
+        var nav = new DiagNavHitch();
+        nav.Step("home", 0.016f, out _);
+        nav.Step("mergulho", 0.016f, out _);
+        nav.Step("mergulho", 0.010f, out _);
+        nav.Step("mergulho", 0.020f, out _);
+        Assert.IsTrue(nav.Step("mergulho", 0.250f, out DiagNavHitch.Sample sample));
+        Assert.AreEqual(250.0, sample.MaxMs, 1e-3, "a late hitch (texture upload on the third frame) still counts");
+
+        // A zero or negative delta (a clock hiccup) is recorded as 0, not as a negative time.
+        nav.Step("home", 0.016f, out _);
+        nav.Step("home", 0f, out _);
+        nav.Step("home", -1f, out _);
+        Assert.IsTrue(nav.Step("home", 0.016f, out sample));
+        Assert.AreEqual(0.0, sample.Frame1Ms);
+        Assert.AreEqual(0.0, sample.Frame2Ms);
+        Assert.AreEqual(16.0, sample.MaxMs, 1e-3);
+    }
+
+    [Test]
+    public void Nav_ASecondNavigationInsideTheWindow_RestartsItForTheNewDestination()
+    {
+        var nav = new DiagNavHitch();
+        nav.Step("home", 0.016f, out _);
+        nav.Step("praias", 0.016f, out _);
+        Assert.IsFalse(nav.Step("praias", 0.100f, out _));
+
+        // Two frames in, the user is already somewhere else.
+        Assert.IsFalse(nav.Step("praia", 0.200f, out _), "the unfinished window is dropped, not reported");
+
+        Assert.IsFalse(nav.Step("praia", 0.010f, out _));
+        Assert.IsFalse(nav.Step("praia", 0.020f, out _));
+        Assert.IsTrue(nav.Step("praia", 0.030f, out DiagNavHitch.Sample sample));
+        Assert.AreEqual("praia", sample.To);
+        Assert.AreEqual(10.0, sample.Frame1Ms, 1e-3, "none of the first navigation's frames leak in");
+        Assert.AreEqual(30.0, sample.MaxMs, 1e-3);
+    }
+
+    [Test]
+    public void Nav_ANavigationNoticedOnTheFrameAWindowCompletes_LosesNeither()
+    {
+        var nav = new DiagNavHitch();
+        nav.Step("home", 0.016f, out _);
+        nav.Step("praias", 0.016f, out _);
+        nav.Step("praias", 0.100f, out _);
+        nav.Step("praias", 0.100f, out _);
+
+        Assert.IsTrue(nav.Step("home", 0.300f, out DiagNavHitch.Sample first), "the third frame still belongs to the first navigation");
+        Assert.AreEqual("praias", first.To);
+        Assert.AreEqual(300.0, first.MaxMs, 1e-3);
+        Assert.IsTrue(nav.IsCapturing, "…and the same frame opens the next window");
+
+        nav.Step("home", 0.010f, out _);
+        nav.Step("home", 0.010f, out _);
+        Assert.IsTrue(nav.Step("home", 0.010f, out DiagNavHitch.Sample second));
+        Assert.AreEqual("home", second.To);
+    }
+
+    [Test]
+    public void Nav_Cancel_DropsAnOpenWindow_SoTimeInTheBackgroundIsNotAHitch()
+    {
+        var nav = new DiagNavHitch();
+        nav.Step("home", 0.016f, out _);
+        nav.Step("praias", 0.016f, out _);
+        nav.Step("praias", 0.050f, out _);
+
+        nav.Cancel();   // what the recorder does on resume
+        Assert.IsFalse(nav.IsCapturing);
+        for (int i = 0; i < 5; i++)
+            Assert.IsFalse(nav.Step("praias", i == 0 ? 45f : 0.016f, out _), "nothing is reported for that navigation");
+
+        // The next navigation is measured as usual.
+        nav.Step("home", 0.016f, out _);
+        nav.Step("home", 0.016f, out _);
+        nav.Step("home", 0.016f, out _);
+        Assert.IsTrue(nav.Step("home", 0.016f, out DiagNavHitch.Sample sample));
+        Assert.AreEqual("home", sample.To);
+    }
+
+    [Test]
+    public void Nav_ARouteThatGoesMissingAndComesBack_IsNotANavigation()
+    {
+        var nav = new DiagNavHitch();
+        nav.Step("home", 0.016f, out _);
+        Assert.IsFalse(nav.Step("", 0.016f, out _));
+        Assert.IsFalse(nav.Step(null, 0.016f, out _));
+        Assert.IsFalse(nav.Step("home", 0.016f, out _));
+        Assert.IsFalse(nav.IsCapturing);
+    }
+
+    [Test]
+    public void Nav_IsWrittenAsOneEvent_WithTheAgreedFieldNames_AndLeavesTheRestAlone()
+    {
+        DiagController controller = NewController();
+        var nav = new DiagNavHitch();
+
+        // What DiagRecorder.Step does each frame.
+        void Frame(float delta)
+        {
+            if (nav.Step(controller.Route, delta, out DiagNavHitch.Sample sample)) controller.NoteNavHitch(sample);
+        }
+
+        Frame(0.016f);                      // before the shell has reported a route
+        controller.NoteRoute("home");
+        Frame(2.5f);                        // start-up: slow, and not a navigation
+        Frame(0.016f);
+        controller.NoteRoute("praias");
+        Frame(0.016f);
+        Frame(0.1234f);
+        Frame(0.0167f);
+        Frame(0.0083f);
+        Frame(0.5f);
+        controller.Session.FlushNow();
+
+        List<string> lines = ReadLines(Path.Combine(controller.Session.SessionDirectory, "part-000.jsonl"));
+        List<string> navLines = lines.FindAll(l => l.Contains("\"name\":\"nav\""));
+        Assert.AreEqual(1, navLines.Count, "one navigation, one event — and none for the first route");
+        StringAssert.Contains(
+            "\"k\":\"ev\",\"name\":\"nav\",\"to\":\"praias\",\"f1_ms\":123.4,\"f2_ms\":16.7,\"f3_ms\":8.3,\"max_ms\":123.4}",
+            navLines[0]);
+        Assert.AreEqual("nav", DiagNavHitch.EventName, "tools/diag/summarize.py reads this name");
+
+        // tools/diag/summarize.py parses it; JsonUtility doing so proves it is valid JSON.
+        Rec record = ReadRecords(Path.Combine(controller.Session.SessionDirectory, "part-000.jsonl"))
+            .Find(r => r.k == "ev" && r.name == "nav");
+        Assert.IsNotNull(record);
+        Assert.AreEqual("praias", record.to);
+
+        Assert.AreEqual(2, lines.FindAll(l => l.Contains("\"name\":\"route\"")).Count, "the route events are untouched");
+    }
+
     /// <summary>
     /// Until the endpoint is deployed every upload is a 404 — after its whole body
     /// went up. One such answer must stop the queueing for this run, or a tester

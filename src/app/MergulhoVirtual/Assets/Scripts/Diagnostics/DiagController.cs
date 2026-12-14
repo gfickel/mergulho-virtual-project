@@ -357,15 +357,33 @@ internal sealed class DiagController : IDisposable
     public void Event(string name,
         string k1 = null, DiagValue v1 = default, string k2 = null, DiagValue v2 = default,
         string k3 = null, DiagValue v3 = default, string k4 = null, DiagValue v4 = default,
-        string k5 = null, DiagValue v5 = default, string k6 = null, DiagValue v6 = default)
+        string k5 = null, DiagValue v5 = default, string k6 = null, DiagValue v6 = default,
+        string k7 = null, DiagValue v7 = default, string k8 = null, DiagValue v8 = default,
+        string k9 = null, DiagValue v9 = default, string k10 = null, DiagValue v10 = default)
     {
-        session.Event(name, k1, v1, k2, v2, k3, v3, k4, v4, k5, v5, k6, v6);
+        session.Event(name, k1, v1, k2, v2, k3, v3, k4, v4, k5, v5, k6, v6, k7, v7, k8, v8, k9, v9, k10, v10);
     }
 
     public void NoteRoute(string route)
     {
         Route = route ?? "";
         session.Event("route", "to", Route);
+    }
+
+    /// <summary>One <c>nav</c> event: the three frames that followed a route
+    /// change (see <see cref="DiagNavHitch"/>), in milliseconds, and their max.</summary>
+    public void NoteNavHitch(in DiagNavHitch.Sample sample)
+    {
+        using (DiagSession.LineScope line = session.Line("ev"))
+        {
+            DiagJsonWriter w = line.W;
+            w.Str("name", DiagNavHitch.EventName);
+            w.Str("to", sample.To);
+            w.Num("f1_ms", sample.Frame1Ms, 1);
+            w.Num("f2_ms", sample.Frame2Ms, 1);
+            w.Num("f3_ms", sample.Frame3Ms, 1);
+            w.Num("max_ms", sample.MaxMs, 1);
+        }
     }
 
     /// <summary>One <c>exit_info</c> event (Android's record of how an earlier

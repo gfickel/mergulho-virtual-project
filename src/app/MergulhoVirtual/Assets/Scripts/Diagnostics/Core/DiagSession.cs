@@ -217,11 +217,13 @@ internal sealed class DiagSession : DiagLogLimiter.ISink, IDisposable
         Monitor.Exit(gate);
     }
 
-    /// <summary>An <c>ev</c> line with up to six key→value pairs (null keys are skipped).</summary>
+    /// <summary>An <c>ev</c> line with up to ten key→value pairs (null keys are skipped).</summary>
     public void Event(string name,
         string k1 = null, DiagValue v1 = default, string k2 = null, DiagValue v2 = default,
         string k3 = null, DiagValue v3 = default, string k4 = null, DiagValue v4 = default,
-        string k5 = null, DiagValue v5 = default, string k6 = null, DiagValue v6 = default)
+        string k5 = null, DiagValue v5 = default, string k6 = null, DiagValue v6 = default,
+        string k7 = null, DiagValue v7 = default, string k8 = null, DiagValue v8 = default,
+        string k9 = null, DiagValue v9 = default, string k10 = null, DiagValue v10 = default)
     {
         using (LineScope line = Line("ev"))
         {
@@ -233,6 +235,10 @@ internal sealed class DiagSession : DiagLogLimiter.ISink, IDisposable
             w.Value(SafeKey(k4), v4, MaxEventStringChars);
             w.Value(SafeKey(k5), v5, MaxEventStringChars);
             w.Value(SafeKey(k6), v6, MaxEventStringChars);
+            w.Value(SafeKey(k7), v7, MaxEventStringChars);
+            w.Value(SafeKey(k8), v8, MaxEventStringChars);
+            w.Value(SafeKey(k9), v9, MaxEventStringChars);
+            w.Value(SafeKey(k10), v10, MaxEventStringChars);
         }
     }
 

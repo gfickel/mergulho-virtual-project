@@ -666,6 +666,94 @@ public class ArViewModeTests
         Assert.IsFalse(spawner.transform.GetChild(0).gameObject.activeSelf);
     }
 
+    /// <summary>ScreenManager.ArRouteActiveChanged reaching the spawner, as its
+    /// OnEnable subscription would deliver it.</summary>
+    static void RouteActiveChanged(BeachSharkSpawner spawner, bool active) =>
+        Call(spawner, "HandleArRouteActiveChanged", active);
+
+    /// <summary>
+    /// Off the AR route the animals sit under an opaque UI; left active, their
+    /// Animators and skinned meshes kept running there for nothing.
+    /// </summary>
+    [Test]
+    public void Spawner_LeavingTheRoute_HidesTheAnimals_AndComingBackPlacesThemAgain()
+    {
+        Transform camera = MakeCamera(new Vector3(1f, 1.5f, 1f), Quaternion.identity);
+        BeachSharkSpawner spawner = MakePlacedSpawner(camera);
+        Transform stage = spawner.transform;
+        AssertOnTheArc(spawner, camera, Range, "at spawn");
+
+        RouteActiveChanged(spawner, false);
+
+        Assert.IsTrue(spawner.gameObject.activeSelf, "the spawner's own GameObject (ObjectInteraction's host) is never hidden");
+        Assert.IsFalse(spawner.IsPlaced, "the visit is over");
+        AssertNear(camera.position, stage.position, "the stage is left where it was");
+        for (int i = 0; i < 3; i++)
+            Assert.IsFalse(stage.GetChild(i).gameObject.activeSelf, $"animal {i} hidden off the route");
+
+        // Nothing that can happen while away brings them back.
+        spawner.Tick(60f, camera);
+        Assert.IsFalse(spawner.CallAnimals(camera), "no call off the route");
+        spawner.TickGlide(1f);
+        for (int i = 0; i < 3; i++)
+            Assert.IsFalse(stage.GetChild(i).gameObject.activeSelf, $"animal {i} still hidden");
+
+        // The user turns around somewhere else and comes back.
+        camera.SetPositionAndRotation(new Vector3(-7f, 1.2f, 4f), Quaternion.Euler(0f, 180f, 0f));
+        RouteActiveChanged(spawner, true);
+        Assert.IsFalse(spawner.IsPlaced);
+        Assert.IsFalse(stage.GetChild(0).gameObject.activeSelf, "hidden while waiting for the sea");
+
+        spawner.Tick(6f, camera);
+        AssertNear(Vector3.back, stage.forward, "re-placed toward the new heading");
+        AssertOnTheArc(spawner, camera, Range, "after coming back");
+    }
+
+    [Test]
+    public void Spawner_LeavingTheRoute_MidGlide_EndsTheGlide_AndHides()
+    {
+        Transform camera = MakeCamera(new Vector3(0f, 1.5f, 0f), Quaternion.identity);
+        BeachSharkSpawner spawner = MakePlacedSpawner(camera);
+        Transform stage = spawner.transform;
+
+        camera.rotation = Quaternion.Euler(0f, 90f, 0f);
+        spawner.CallAnimals(camera);
+        spawner.TickGlide(CallGlideSeconds * 0.3f);
+        Assert.IsTrue(spawner.IsGliding, "precondition: left mid-glide");
+
+        RouteActiveChanged(spawner, false);
+
+        Assert.IsFalse(spawner.IsGliding);
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.IsFalse(stage.GetChild(i).gameObject.activeSelf, $"animal {i} hidden");
+            AssertNear(Slot(i, 3, CallRange), stage.GetChild(i).localPosition, $"animal {i} not left halfway");
+        }
+    }
+
+    /// <summary>
+    /// A beach picked on another screen re-spawns the animals. They must not come
+    /// up visible just because the stage had been placed on the last visit.
+    /// </summary>
+    [Test]
+    public void Spawner_BeachChange_OffTheRoute_SpawnsTheAnimalsHidden()
+    {
+        Transform camera = MakeCamera(new Vector3(0f, 1.5f, 0f), Quaternion.identity);
+        BeachSharkSpawner spawner = MakePlacedSpawner(camera);
+        Transform stage = spawner.transform;
+
+        RouteActiveChanged(spawner, false);
+        spawner.HandlePlaceChanged(TestBeach);
+
+        Assert.AreEqual(3, stage.childCount);
+        for (int i = 0; i < 3; i++)
+            Assert.IsFalse(stage.GetChild(i).gameObject.activeSelf, $"animal {i} spawned hidden");
+
+        RouteActiveChanged(spawner, true);
+        spawner.Tick(6f, camera);
+        AssertOnTheArc(spawner, camera, Range, "after coming back");
+    }
+
     // =====================================================================
     // BeachSharkSpawner — calling the animals over
     // =====================================================================

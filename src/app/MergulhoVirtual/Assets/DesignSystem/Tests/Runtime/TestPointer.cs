@@ -57,6 +57,32 @@ namespace MergulhoVirtual.DesignSystem.Tests
         }
 
         /// <summary>
+        /// The first half of <see cref="Click"/> on its own: a pointer-down at the
+        /// element's center and nothing else, so a test can let frames pass while
+        /// the element is held (<c>:active</c>) and then <see cref="Release"/> it.
+        /// Dispatch is position-based for the same reason Click's is.
+        /// </summary>
+        public static void Press(VisualElement element)
+        {
+            var center = element.worldBound.center;
+            var downData = new TestPointer { position = center, localPosition = center, pressedButtons = 1 };
+            using (var down = PointerDownEvent.GetPooled(downData))
+                element.SendEvent(down);
+        }
+
+        /// <summary>
+        /// The second half of <see cref="Click"/>: the pointer-up that ends a
+        /// <see cref="Press"/>. Released over the element, so it completes a click.
+        /// </summary>
+        public static void Release(VisualElement element)
+        {
+            var center = element.worldBound.center;
+            var upData = new TestPointer { position = center, localPosition = center, pressedButtons = 0 };
+            using (var up = PointerUpEvent.GetPooled(upData))
+                element.SendEvent(up);
+        }
+
+        /// <summary>
         /// Same as <see cref="Click"/> at an explicit panel position — for
         /// elements whose center is covered by something else (e.g. a scrim
         /// under a popup), or off-center taps. Dispatch stays position-based

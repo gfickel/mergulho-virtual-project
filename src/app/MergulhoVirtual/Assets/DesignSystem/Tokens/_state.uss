@@ -55,3 +55,35 @@
     transition-property: opacity;
     transition-duration: var(--md-sys-motion-duration-short2);
 }
+
+/* INSTANT PRESS, FADED RELEASE — one rule for every component.
+ *
+ *  The base rule above fades the layer over short2 (100 ms) in BOTH directions,
+ *  and the pressed tint is only 10 % — so a quick tap was released before the
+ *  fade-in had made anything visible, and the app read as not having registered
+ *  the touch. A transition is taken from the style being ENTERED (CSS semantics,
+ *  and UI Toolkit's too: the style updater starts animations from the NEW
+ *  computed style's transition list, and a zero-duration entry is not a
+ *  transition at all). So:
+ *    - press   -> the new style is this rule: 0s, the tint is there on the same
+ *                 frame as the pointer-down;
+ *    - release -> the new style is the base rule again: the tint fades out over
+ *                 its 100 ms, which is the half of the animation worth keeping.
+ *
+ *  Why ONE rule here instead of a line in each component: every pressed state in
+ *  the library and the screens is hooked as `X:active .md-state-layer` (about
+ *  twenty of them), so a bare `:active` ancestor covers them all, including the
+ *  next one somebody adds. It wins on specificity alone (pseudo-class + class
+ *  beats the base rule's single class), so import order does not matter.
+ *
+ *  Per-component `:active` rules must therefore set `opacity` and NOTHING about
+ *  timing: a `transition-duration` there has an extra class of specificity and
+ *  would silently put the 100 ms lag back for that one component.
+ *
+ *  The literal 0s is deliberate — "no transition" is not a motion token, and
+ *  Tokens/ is the one place literals are defined.
+ *  Pinned by PointerInteractionTests.MdButton_PressTintIsInstant_AndFadesOutOnRelease.
+ */
+:active .md-state-layer {
+    transition-duration: 0s;
+}

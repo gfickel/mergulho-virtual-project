@@ -32,6 +32,10 @@ using UnityEngine.XR.ARSubsystems;
 /// network, GPS fix, beach, sea score.</item>
 /// </list>
 ///
+/// <para>Plus one event it derives per frame: <c>nav</c>, the three frame times
+/// that follow a route change (<see cref="DiagNavHitch"/>) — the hitch a
+/// navigation costs, which <c>stat</c>'s 5-second worst frame cannot attribute.</para>
+///
 /// <para><b>It must be invisible at 30 fps.</b> Recording a line is string
 /// appends under a lock; every file write happens on the session's writer
 /// thread. The samplers read Unity state into locals first and allocate
@@ -79,7 +83,12 @@ public sealed class DiagRecorder : MonoBehaviour, IDiagScreenCapturer
     double statWindowStart;
     int statFrames;
     float statWorstDelta;
+    bool statWindowDue;
     bool skipNextFrameStat;
+
+    // Per-navigation hitch: its own state, fed the same delta as the stat window
+    // but never writing to it.
+    readonly DiagNavHitch navHitch = new DiagNavHitch();
 
     bool paused;
     int samplerFailures;
@@ -251,6 +260,9 @@ public sealed class DiagRecorder : MonoBehaviour, IDiagScreenCapturer
             statFrames = 0;
             statWorstDelta = 0f;
             nextArSampleAt = 0;
+            // Same reason: a navigation being measured when the app was paused
+            // would report the time spent in the background as its hitch.
+            navHitch.Cancel();
         }
     }
 
@@ -336,6 +348,14 @@ public sealed class DiagRecorder : MonoBehaviour, IDiagScreenCapturer
 
         controller.Tick();
 
+        // Read on its own rather than reusing `delta` above: the stat window
+        // skips the first frame after a resume, and the nav window is cancelled
+        // there instead (OnApplicationPause), so the two never share a decision.
+        if (navHitch.Step(controller.Route, Time.unscaledDeltaTime, out DiagNavHitch.Sample nav))
+        {
+            controller.NoteNavHitch(nav);
+        }
+
         if (now >= nextResolveAt)
         {
             nextResolveAt = now + ResolveInterval;
@@ -364,12 +384,24 @@ public sealed class DiagRecorder : MonoBehaviour, IDiagScreenCapturer
             SampleAr();
         }
 
-        if (now - statWindowStart >= StatInterval)
+        // The window is closed one frame AFTER it ran out. A frame's duration is
+        // only known on the next frame (unscaledDeltaTime), so writing the stat
+        // in the frame that crossed the boundary filed a stall in that frame
+        // under the NEXT window: `worst_ms` of 3.4 s in a window whose `fps`
+        // showed nothing, next to a window with the fps dip and no long frame.
+        // That misled a device investigation on 2026-12-14. Closing here, after
+        // this frame's delta has been counted above, keeps the two together.
+        if (statWindowDue)
         {
+            statWindowDue = false;
             WriteStat(now);
             statWindowStart = now;
             statFrames = 0;
             statWorstDelta = 0f;
+        }
+        else if (now - statWindowStart >= StatInterval)
+        {
+            statWindowDue = true;
         }
     }
 

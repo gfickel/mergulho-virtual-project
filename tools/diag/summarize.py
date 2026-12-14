@@ -9,6 +9,11 @@ through POST /api/v1/diagnostics to
 `make diag-pull` mirrors that prefix into .diagnostics/ and runs this script;
 `make diag-summary` runs it on what is already there.
 
+Besides the counts it prints, per session, when the build recorded them: the
+navigation hitches ("nav" events — per destination route the first visit apart
+from the repeat visits), the display mode/peak refresh rate ("display") and how
+long pausing/resuming the AR session took ("ar_session").
+
 Files it understands, per session folder:
 
     part-NNN.jsonl.gz   gzip of JSON Lines; every line has "t" (seconds since
@@ -43,6 +48,7 @@ import json
 import math
 import os
 import re
+import statistics
 import sys
 import zlib
 from collections import Counter
@@ -236,6 +242,12 @@ def event_value(obj):
     return "?" if value is None else one_line(text_of(value), 40)
 
 
+def route_name(obj):
+    """The destination of a "route" / "nav" event, as a printable string."""
+    to = obj.get("to")
+    return one_line(text_of(to), 40) if to not in (None, "") else "?"
+
+
 def fmt_runs(indices):
     """[0,1,2,5] -> '000-002, 005'."""
     runs = []
@@ -279,6 +291,11 @@ class Session:
         self.view_modes = []
         self.ar_state_changes = 0
         self.ar_states = []
+        self.route_visits = Counter()     # "route" events per destination so far
+        self.nav = {}                     # destination -> {"first": ms|None, "rest": [ms]}
+        self.nav_events = 0
+        self.displays = []                # (t, obj) "display" events
+        self.ar_session_ms = {}           # "on"/"off" -> [ms] ("ar_session" events)
         self.ar_samples = 0
         self.ar_seconds = 0.0
         self.ar_excursion = None
@@ -394,6 +411,17 @@ class Session:
                     state = event_value(obj)
                     if state not in self.ar_states:
                         self.ar_states.append(state)
+                elif name == "route":
+                    self.route_visits[route_name(obj)] += 1
+                elif name == "nav":
+                    self._digest_nav(obj)
+                elif name == "display":
+                    self.displays.append((t, obj))
+                elif name == "ar_session":
+                    ms = num(obj.get("ms"))
+                    if ms is not None:
+                        key = "on" if obj.get("on") is True else "off"
+                        self.ar_session_ms.setdefault(key, []).append(ms)
             elif kind == "ar":
                 self.ar_samples += 1
                 if t is not None:
@@ -440,6 +468,33 @@ class Session:
         # session folder passed directly has no parent to name the install.
         if self.install_id == "?" and isinstance(self.hdr.get("install_id"), str):
             self.install_id = one_line(self.hdr["install_id"], 64)
+
+    def _digest_nav(self, obj):
+        """One "nav" event: the hitch of a navigation = its longest frame.
+
+        The first visit to a route builds the screen and is expected to be
+        slower, so it is kept apart from the repeat visits. A "route" event is
+        written when the navigation happens and the "nav" event three frames
+        later, so the visit this event belongs to is already counted: it is
+        the first one when the count is 1. The route the app STARTED on has a
+        "route" event but no "nav", so its first "nav" is correctly a repeat.
+        """
+        hitch = num(obj.get("max_ms"))
+        if hitch is None:
+            frames = [num(obj.get(key)) for key in ("f1_ms", "f2_ms", "f3_ms")]
+            frames = [f for f in frames if f is not None]
+            if not frames:
+                return
+            hitch = max(frames)
+        self.nav_events += 1
+        route = route_name(obj)
+        entry = self.nav.setdefault(route, {"first": None, "rest": []})
+        is_first = (self.route_visits[route] <= 1
+                    and entry["first"] is None and not entry["rest"])
+        if is_first:
+            entry["first"] = hitch
+        else:
+            entry["rest"].append(hitch)
 
     # -- output --
 
@@ -584,6 +639,33 @@ class Session:
         if self.batt:
             line += " · batt %g→%g" % (self.batt[0], self.batt[-1])
         add("  fps         %s" % line)
+
+        # navigation hitches
+        if self.nav:
+            add("  nav         %d navigation(s) · hitch = longest of the 3 frames after a route change (ms)"
+                % self.nav_events)
+            width = max(len(route) for route in self.nav)
+            for route, entry in self.nav.items():
+                rest = entry["rest"]
+                count = len(rest) + (entry["first"] is not None)
+                parts = []
+                if entry["first"] is not None:
+                    parts.append("first visit %.1f" % entry["first"])
+                if rest:
+                    parts.append("%s: median %.1f · max %.1f" % (
+                        "repeat visits" if entry["first"] is not None else "visits",
+                        statistics.median(rest), max(rest)))
+                add("      %-*s  ×%-3d %s" % (width, route, count, " · ".join(parts)))
+
+        # display + AR session toggles
+        for t, obj in self.displays:
+            add("  display     %s  %s" % (
+                fmt_offset(t), extra_fields(obj, ("t", "k", "name")) or "(no fields)"))
+        if self.ar_session_ms:
+            add("  ar_session  " + " · ".join(
+                "%s ×%d: median %.1f ms, max %.1f ms" % (
+                    key, len(values), statistics.median(values), max(values))
+                for key, values in sorted(self.ar_session_ms.items(), reverse=True)))
 
         # files
         for label, paths in (("shots", self.shots), ("exit traces", self.exits),

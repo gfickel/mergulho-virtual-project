@@ -162,6 +162,7 @@ public class CameraFeedToInference : MonoBehaviour
 
     void Update()
     {
+        StepCostProbe();
         UpdateSeaLabel();
 
         if (!inferenceInFlight)
@@ -210,6 +211,7 @@ public class CameraFeedToInference : MonoBehaviour
         }
 
         lastFrameTime = Time.time;
+        var cost = System.Diagnostics.Stopwatch.StartNew();
 
         Debug.Log($"[CameraFeed] Frame received - Format: {image.format}, Size: {image.width}x{image.height}, Timestamp: {image.timestamp}");
 
@@ -227,6 +229,7 @@ public class CameraFeedToInference : MonoBehaviour
 
         image.Convert(conversionParams, buffer);
         image.Dispose();
+        costConvertMs = cost.Elapsed.TotalMilliseconds;
 
         if (cameraTexture == null || cameraTexture.width != image.width || cameraTexture.height != image.height)
         {
@@ -237,6 +240,7 @@ public class CameraFeedToInference : MonoBehaviour
         cameraTexture.Apply();
 
         buffer.Dispose();
+        costUploadMs = cost.Elapsed.TotalMilliseconds - costConvertMs;
 
         if (debugDisplay != null)
         {
@@ -258,8 +262,73 @@ public class CameraFeedToInference : MonoBehaviour
             {
                 DebugClassifyAllRotations();
             }
-            seaDetector.Classify(GetUprightCameraTexture());
+            double beforeUpright = cost.Elapsed.TotalMilliseconds;
+            Texture upright = GetUprightCameraTexture();
+            costUprightMs = cost.Elapsed.TotalMilliseconds - beforeUpright;
+            seaDetector.Classify(upright);
         }
+
+        // Reported once the probe window has passed (StepCostProbe), together
+        // with the longest frame in it: the main-thread work above is only part
+        // of a classification's cost (the model runs on the GPU and competes
+        // with rendering).
+        costStartedAt = Time.realtimeSinceStartupAsDouble;
+        costFramesSeen = 0;
+        costWorstMs = 0f;
+        costWorstIndex = 0;
+        costProbing = true;
+    }
+
+    // ---- Cost probe (diagnostics): what one classification costs the frame ----
+    private double costConvertMs, costUploadMs, costUprightMs, costStartedAt;
+    private float costFrame1Ms, costWorstMs;
+    private int costFramesSeen, costWorstIndex;
+    private bool costProbing;
+
+    /// <summary>Seconds watched after a classification: longer than the sea
+    /// detector's schedule spread (0.8 s) and its readback, shorter than
+    /// FRAME_INTERVAL so two probes never overlap.</summary>
+    private const double CostProbeSeconds = 0.95;
+
+    /// <summary>A frame this long after a classification is always reported.</summary>
+    private const float CostReportFrameMs = 40f;
+    private int costProbes;
+
+    private void StepCostProbe()
+    {
+        if (!costProbing) return;
+
+        // unscaledDeltaTime here is the duration of the PREVIOUS frame, so the
+        // first value seen is the frame the classification work ran in.
+        float frameMs = Time.unscaledDeltaTime * 1000f;
+        costFramesSeen++;
+        if (costFramesSeen == 1) costFrame1Ms = frameMs;
+        if (frameMs > costWorstMs)
+        {
+            costWorstMs = frameMs;
+            costWorstIndex = costFramesSeen;
+        }
+        if (Time.realtimeSinceStartupAsDouble - costStartedAt < CostProbeSeconds) return;
+
+        costProbing = false;
+
+        // One in ten, plus every classification that was followed by a long
+        // frame: enough to see the typical cost and never miss a stutter,
+        // without a line per second in every tester recording.
+        costProbes++;
+        if (costWorstMs < CostReportFrameMs && costProbes % 10 != 1) return;
+
+        Diag.Event("sea_cost",
+            "convert_ms", costConvertMs,
+            "upload_ms", costUploadMs,
+            "upright_ms", costUprightMs,
+            "tensor_ms", seaDetector != null ? seaDetector.LastTensorMs : 0.0,
+            "schedule_ms", seaDetector != null ? seaDetector.LastScheduleMs : 0.0,
+            "schedule_frames", seaDetector != null ? seaDetector.LastScheduleFrames : 0,
+            "f1_ms", costFrame1Ms,
+            "worst_ms", costWorstMs,
+            "worst_at", costWorstIndex,
+            "frames", costFramesSeen);
     }
 
     private Texture2D uprightTexture;

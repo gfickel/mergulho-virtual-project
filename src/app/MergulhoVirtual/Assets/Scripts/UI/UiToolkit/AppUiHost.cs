@@ -1,10 +1,16 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using MergulhoVirtual.UI;
 using MergulhoVirtual.UI.Navigation;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Serialization;
 using UnityEngine.UIElements;
+// Aliases, NOT `using UnityEngine.TextCore.Text;` — that namespace has its own
+// TextElement, which would make every UI Toolkit TextElement here ambiguous.
+using AtlasPopulationMode = UnityEngine.TextCore.Text.AtlasPopulationMode;
+using FontAsset = UnityEngine.TextCore.Text.FontAsset;
 
 /// <summary>
 /// App-wide composition root for the UI Toolkit shell (Phase 3 / Slice 1).
@@ -89,6 +95,34 @@ public class AppUiHost : MonoBehaviour
     StyleSheet diagnosticsStyles;
     MdRouter router;
     float freshnessTimer;
+
+    // ---- Startup warm-up state (see WarmUpRoutine) ---------------------------
+
+    /// <summary>Main-thread time the glyph warm-up may spend per frame. The splash
+    /// animates and AR runs at 30 fps behind it, so this is a slice of a 33 ms
+    /// frame, not of a 16 ms one.</summary>
+    const double WarmupFrameBudgetMs = 4.0;
+
+    /// <summary>Frames to wait for the panel's first style pass before giving up
+    /// on the glyph warm-up. One is the norm; the bound only stops a panel that
+    /// never resolves from spinning this coroutine for the whole session.</summary>
+    const int WarmupStyleRetryFrames = 30;
+
+    Coroutine warmupRoutine;
+    bool warmupDone;
+    bool warmupFaultLogged;
+
+    /// <summary>
+    /// The hero photos the warm-up loaded, held for the life of this component.
+    /// <b>The list itself is the feature</b>: nothing reads it, but the reference
+    /// is what keeps each sprite (and its texture) loaded, so the synchronous
+    /// <c>Resources.Load&lt;Sprite&gt;</c> the screens still do on a tap returns
+    /// the already-loaded asset instead of reading and uploading a ~1280×900
+    /// texture on that frame. Clearing it would not break anything — it would
+    /// just hand the first-tap hitch back.
+    /// </summary>
+    readonly List<Sprite> warmPhotos = new List<Sprite>();
+    readonly HashSet<string> warmPhotoPaths = new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>The live router, or null before the first OnEnable / after OnDisable.</summary>
     public MdRouter Router => router;
@@ -312,10 +346,26 @@ public class AppUiHost : MonoBehaviour
         root.RegisterCallback<GeometryChangedEvent>(OnRootGeometryChanged);
 
         NavigateToInitialRoute();
+
+        // Last, so the tree it walks is the finished one. Play mode only: an
+        // edit-mode host has no coroutines to run it. Once per component — a
+        // shell that is disabled and re-enabled mid-way starts it again, and the
+        // work already done is skipped rather than repeated (a glyph already in
+        // the atlas is a dictionary hit, a photo already held is not reloaded).
+        if (Application.isPlaying && !warmupDone && warmupRoutine == null)
+            warmupRoutine = StartCoroutine(WarmUpRoutine());
     }
 
     void OnDisable()
     {
+        // Explicit, because Unity only stops coroutines for us when the
+        // GameObject goes inactive — not when just this component is disabled.
+        if (warmupRoutine != null)
+        {
+            StopCoroutine(warmupRoutine);
+            warmupRoutine = null;
+        }
+
         if (router != null) router.RouteChanged -= OnRouteChanged;
         router = null;
         // Detaching it (root.Clear below) is what cancels a report left open and
@@ -734,6 +784,294 @@ public class AppUiHost : MonoBehaviour
         bool arRoute = route == AppRoutes.Mergulho;
         if (legacyArOverlay != null && legacyArOverlay.activeSelf != arRoute)
             legacyArOverlay.SetActive(arRoute);
+    }
+
+    // ---- Startup warm-up ----------------------------------------------------
+
+    /// <summary>One font asset's share of the glyph warm-up.</summary>
+    sealed class GlyphWork
+    {
+        public FontAsset Font;
+        public bool UsedByIcons;
+        public bool UsedByText;
+        public readonly List<uint> CodePoints = new List<uint>();
+        public readonly HashSet<uint> Seen = new HashSet<uint>();
+        public List<uint[]> Chunks;
+    }
+
+    /// <summary>
+    /// Pays, behind the splash, two costs that used to land on the first tap into
+    /// each screen (the why is on <see cref="UiWarmup"/>; this is the how).
+    ///
+    /// <para><b>Phase 1 — glyphs.</b> Walk the live tree, group every
+    /// <see cref="TextElement"/> by the font asset its style resolves to, and
+    /// <c>TryAddCharacters</c> into each: for a font an <c>MdIcon</c> uses, every
+    /// glyph in the icon table; for a font ordinary text uses,
+    /// <see cref="UiWarmup.TextCodePoints"/>. Whatever text the elements already
+    /// hold goes in FIRST, so if the splash ends before the warm-up does, the
+    /// glyphs still missing are the speculative ones rather than the ones about
+    /// to be drawn. Reading the tree instead of listing font assets is what makes
+    /// a new weight or a new icon font warm itself with no edit here.</para>
+    ///
+    /// <para><b>The time budget.</b> <c>TryAddCharacters</c> is synchronous, so
+    /// the work is cut into <see cref="UiWarmup.GlyphChunkSize"/>-glyph calls and
+    /// the routine yields as soon as a frame has spent
+    /// <see cref="WarmupFrameBudgetMs"/> on them. It always makes progress — one
+    /// chunk per frame at worst — so a slow phone takes more frames, not longer
+    /// frames. Nothing waits on it: if the splash ends first, the remaining glyphs
+    /// are simply added while the first screen is already up.</para>
+    ///
+    /// <para><b>The assumption this rests on:</b> computed styles are resolved for
+    /// elements under <c>display: none</c> — the shell root is hidden for the
+    /// whole splash (<see cref="SetShellVisible"/>), and a font can only be read
+    /// off an element whose style has been computed. UI Toolkit's style pass does
+    /// run every frame from the panel update and skips only clean elements, never
+    /// hidden ones (it is LAYOUT that skips <c>display: none</c>), which is why
+    /// this works; but the first pass can still be a frame or two after
+    /// <c>OnEnable</c>, so an empty walk is retried for
+    /// <see cref="WarmupStyleRetryFrames"/> frames before giving up. If it does
+    /// give up, <c>glyph_warmup</c> is still written, with <c>fonts: 0</c> — that
+    /// line in a field log is the signal that the assumption stopped holding.</para>
+    ///
+    /// <para><b>Phase 2 — photos.</b> <c>Resources.LoadAsync&lt;Sprite&gt;</c>,
+    /// one at a time, for every path <see cref="UiWarmup.CollectPhotoPaths"/>
+    /// lists, each result parked in <see cref="warmPhotos"/>. The screens and the
+    /// three loader delegates are untouched: they still call the synchronous
+    /// <c>Resources.Load</c>, which now finds the asset in memory. One at a time
+    /// so the async upload never has more than one photo queued behind the AR
+    /// camera's own texture work.</para>
+    ///
+    /// <para><b>It must never break the shell.</b> Everything engine-facing runs
+    /// in a helper that catches (an iterator cannot <c>yield</c> inside a
+    /// <c>try</c> with a <c>catch</c>, which is why the body is split the way it
+    /// is), a missing font or photo is skipped without a word, and the worst
+    /// outcome of any failure is the behaviour the app had before this existed.</para>
+    /// </summary>
+    IEnumerator WarmUpRoutine()
+    {
+        var wall = System.Diagnostics.Stopwatch.StartNew();
+        var slice = new System.Diagnostics.Stopwatch();
+        double workMs = 0;
+        int frames = 0;
+
+        // ---- Phase 1: glyphs ----
+        List<GlyphWork> work = null;
+        for (int attempt = 0; attempt <= WarmupStyleRetryFrames; attempt++)
+        {
+            // Also the "wait a frame for styles to resolve" on the first pass.
+            yield return null;
+            frames++;
+            slice.Restart();
+            work = CollectGlyphWork();
+            if (work.Count > 0) break;
+            workMs += slice.Elapsed.TotalMilliseconds;
+        }
+
+        int requested = 0;
+        int missing = 0;
+        for (int f = 0; f < work.Count; f++)
+        {
+            GlyphWork item = work[f];
+            requested += item.CodePoints.Count;
+            for (int c = 0; c < item.Chunks.Count; c++)
+            {
+                missing += AddGlyphs(item.Font, item.Chunks[c]);
+                if (slice.Elapsed.TotalMilliseconds < WarmupFrameBudgetMs) continue;
+
+                workMs += slice.Elapsed.TotalMilliseconds;
+                yield return null;
+                frames++;
+                slice.Restart();
+            }
+        }
+        if (work.Count > 0) workMs += slice.Elapsed.TotalMilliseconds;
+        slice.Stop();
+
+        // `ms` is main-thread time actually spent; `wall_ms` is how long the
+        // phase took end to end, i.e. whether it fitted behind the splash.
+        Diag.Event("glyph_warmup",
+            "fonts", work.Count,
+            "chars", requested,
+            "missing", missing,
+            "frames", frames,
+            "ms", workMs,
+            "wall_ms", wall.Elapsed.TotalMilliseconds);
+
+        // ---- Phase 2: photos ----
+        var photoWall = System.Diagnostics.Stopwatch.StartNew();
+        List<string> paths = CollectWarmPhotoPaths();
+        for (int i = 0; i < paths.Count; i++)
+        {
+            string path = paths[i];
+            if (warmPhotoPaths.Contains(path)) continue;
+
+            ResourceRequest request = BeginPhotoLoad(path);
+            if (request == null) continue;
+            yield return request;
+
+            // Null for a path with no asset, or one imported as something other
+            // than a Sprite. Both are skipped silently: the screen that asks for
+            // it later gets the same null and already renders without a photo.
+            var sprite = request.asset as Sprite;
+            if (sprite == null) continue;
+            warmPhotoPaths.Add(path);
+            warmPhotos.Add(sprite);
+        }
+
+        Diag.Event("photo_warmup",
+            "count", warmPhotos.Count,
+            "paths", paths.Count,
+            "ms", photoWall.Elapsed.TotalMilliseconds);
+
+        warmupDone = true;
+        warmupRoutine = null;
+    }
+
+    /// <summary>
+    /// The live tree's text, grouped by resolved font asset and cut into chunks.
+    /// Never null; empty when no element has a resolved font asset yet (styles not
+    /// computed — the caller retries) or when anything at all went wrong.
+    ///
+    /// <para>Only a <c>-unity-font-definition</c> that names a <b>font asset</b>
+    /// is warmed, which is every text style the design system declares. An element
+    /// still on the runtime theme's legacy <c>Font</c> resolves through an
+    /// internal TextSettings cache this code cannot reach, and is skipped.</para>
+    /// </summary>
+    List<GlyphWork> CollectGlyphWork()
+    {
+        var result = new List<GlyphWork>();
+        try
+        {
+            var root = document != null ? document.rootVisualElement : null;
+            if (root == null) return result;
+
+            var byFont = new Dictionary<FontAsset, GlyphWork>();
+            // `hierarchy`, not the element's own child list: a component's
+            // internals (a button's label, a text field's input) are only there.
+            var pending = new Stack<VisualElement>();
+            pending.Push(root);
+            while (pending.Count > 0)
+            {
+                VisualElement element = pending.Pop();
+                if (element == null) continue;
+                int childCount = element.hierarchy.childCount;
+                for (int i = 0; i < childCount; i++) pending.Push(element.hierarchy[i]);
+
+                if (!(element is TextElement label)) continue;
+
+                FontAsset font = label.resolvedStyle.unityFontDefinition.fontAsset;
+                // A static atlas cannot take glyphs, and TryAddCharacters says so
+                // with a warning per call — skip it rather than log eighty.
+                if (font == null || font.atlasPopulationMode == AtlasPopulationMode.Static) continue;
+
+                if (!byFont.TryGetValue(font, out GlyphWork item))
+                {
+                    item = new GlyphWork { Font = font };
+                    byFont.Add(font, item);
+                    result.Add(item);
+                }
+
+                if (label is MergulhoVirtual.DesignSystem.MdIcon) item.UsedByIcons = true;
+                else item.UsedByText = true;
+                UiWarmup.AppendCodePoints(label.text, item.CodePoints, item.Seen);
+            }
+
+            for (int i = 0; i < result.Count; i++)
+            {
+                GlyphWork item = result[i];
+                if (item.UsedByIcons) UiWarmup.AppendCodePoints(UiWarmup.IconCodePoints, item.CodePoints, item.Seen);
+                if (item.UsedByText) UiWarmup.AppendCodePoints(UiWarmup.TextCodePoints, item.CodePoints, item.Seen);
+                item.Chunks = UiWarmup.Chunk(item.CodePoints, UiWarmup.GlyphChunkSize);
+            }
+        }
+        catch (Exception e)
+        {
+            LogWarmupFault("collecting fonts", e);
+            result.Clear();
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Adds one chunk to one font and returns how many of its code points the font
+    /// still does not have afterwards.
+    ///
+    /// <para>The count is taken by asking the font, NOT from the
+    /// <c>missingUnicodes</c> out-parameter: when a call finds nothing left to
+    /// rasterise — every glyph already present, the normal case on a re-run —
+    /// TextCore hands the whole input array back through it, which would report a
+    /// fully warmed font as entirely missing.</para>
+    ///
+    /// <para><c>getFontFeatures</c> is passed through so a pre-added glyph gets
+    /// the same kerning and ligature records one added by the text renderer
+    /// would; with <c>false</c> a fully warmed font would never fetch them.</para>
+    /// </summary>
+    int AddGlyphs(FontAsset font, uint[] chunk)
+    {
+        if (chunk == null || chunk.Length == 0) return 0;
+        try
+        {
+            if (font == null) return chunk.Length;
+            font.TryAddCharacters(chunk, font.getFontFeatures);
+
+            int missing = 0;
+            for (int i = 0; i < chunk.Length; i++)
+            {
+                if (!font.HasCharacter(chunk[i], false, false)) missing++;
+            }
+            return missing;
+        }
+        catch (Exception e)
+        {
+            LogWarmupFault("adding glyphs", e);
+            return chunk.Length;
+        }
+    }
+
+    /// <summary>
+    /// The photo list, from the same three catalogs the screens read. Fresh
+    /// beach/species adapters rather than fields because the host keeps none (each
+    /// ViewModel was handed its own in <c>Awake</c>); both are cheap by now — the
+    /// places file is cached by <c>ReverseGeocoding</c> and the AnimalDef assets
+    /// were loaded when <c>ReportViewModel</c> listed the species.
+    /// </summary>
+    List<string> CollectWarmPhotoPaths()
+    {
+        try
+        {
+            return UiWarmup.CollectPhotoPaths(
+                new UiServiceAdapters.BeachCatalogAdapter(),
+                new UiServiceAdapters.SpeciesCatalogAdapter(),
+                articleCatalogAdapter);
+        }
+        catch (Exception e)
+        {
+            LogWarmupFault("listing photos", e);
+            return new List<string>();
+        }
+    }
+
+    ResourceRequest BeginPhotoLoad(string path)
+    {
+        try
+        {
+            return Resources.LoadAsync<Sprite>(path);
+        }
+        catch (Exception e)
+        {
+            LogWarmupFault("loading a photo", e);
+            return null;
+        }
+    }
+
+    /// <summary>One warning for the whole warm-up, however many steps fail: it is
+    /// an optimisation, so a fault is worth a line in the log and nothing more.</summary>
+    void LogWarmupFault(string step, Exception e)
+    {
+        if (warmupFaultLogged) return;
+        warmupFaultLogged = true;
+        Debug.LogWarning("[AppUiHost] Startup warm-up failed while " + step +
+                         " — the app runs normally, minus the pre-loading. " + e);
     }
 
     // ---- Shell visibility ---------------------------------------------------

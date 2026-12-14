@@ -87,6 +87,43 @@ public class BeachSharkAssignmentTests
         }
     }
 
+    /// <summary>
+    /// A model file can carry the camera and lamp of the 3D scene it was
+    /// exported from (Blender's default scene has both), and Unity imports them
+    /// as live components unless the model's Import Cameras / Import Lights are
+    /// off. A shark that brings its own Camera draws that camera's view over the
+    /// AR camera the moment it is spawned — the whole screen turns into a flat
+    /// colour and the app looks like it switched the camera off. Seen on device
+    /// 2026-12-14 with nurse_shark.fbx, on every beach that has a nurse shark.
+    /// The same prefabs feed the species 3D viewer (AnimalDef.prefab).
+    /// </summary>
+    [Test]
+    public void SharkPrefabs_CarryNoCameraLightOrAudioListener()
+    {
+        string[] guids = AssetDatabase.FindAssets("t:Prefab", new[] { PrefabFolder.TrimEnd('/') });
+        Assert.That(guids, Is.Not.Empty, $"No prefabs found under {PrefabFolder}");
+
+        var offenders = new List<string>();
+        foreach (string guid in guids)
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            var prefab = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>(path);
+            Assert.That(prefab, Is.Not.Null, $"{path} did not load");
+
+            foreach (var c in prefab.GetComponentsInChildren<UnityEngine.Camera>(true))
+                offenders.Add($"{path}: Camera on '{c.name}'");
+            foreach (var l in prefab.GetComponentsInChildren<UnityEngine.Light>(true))
+                offenders.Add($"{path}: Light on '{l.name}'");
+            foreach (var a in prefab.GetComponentsInChildren<UnityEngine.AudioListener>(true))
+                offenders.Add($"{path}: AudioListener on '{a.name}'");
+        }
+
+        Assert.That(offenders, Is.Empty,
+            "Shark prefabs must not bring scene components of their own. Turn off Import Cameras / " +
+            "Import Lights on the model (importCameras / importLights in its .fbx.meta):\n  " +
+            string.Join("\n  ", offenders));
+    }
+
     // ---- beaches_content.json ----------------------------------------------
 
     [Test]

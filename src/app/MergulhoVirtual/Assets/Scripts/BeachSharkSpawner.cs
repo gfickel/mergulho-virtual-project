@@ -18,7 +18,8 @@ using UnityEngine;
 /// classification that landed after the route became active (the user is
 /// pointing at the sea, so the animals appear there), or after
 /// <see cref="seaWaitSeconds"/> regardless, so content always appears. Until
-/// then the instances are hidden.
+/// then the instances are hidden — and they are hidden again when the route is
+/// left, so no Animator runs under the UI.
 ///
 /// <see cref="CallAnimals()"/> (the HUD's "call" button) brings the animals to
 /// the user: the stage is re-placed at the camera's pose of that moment and the
@@ -165,8 +166,18 @@ public class BeachSharkSpawner : MonoBehaviour
             return;
         }
 
-        routeActive = false;   // stops the wait; the stage and the instances are left as they are
-        FinishGlide();         // ...except that nothing is left halfway through a glide
+        // Leaving the AR route. The stage stays where it is, but the animals are
+        // hidden: left active they kept their Animators (and skinned meshes)
+        // running under an opaque UI for as long as the user stayed away.
+        // BeginPlacement hides them on the way back in anyway, so nothing is
+        // lost — the next visit re-places them from scratch.
+        routeActive = false;   // stops the wait
+        FinishGlide();         // nothing is left halfway through a glide
+        // "Placed" means posed for the CURRENT visit and showing; that visit is
+        // over. Without this a beach change made on another screen would spawn
+        // the new animals visible (LayOutInstances shows them when placed).
+        placed = false;
+        SetInstancesVisible(false);
     }
 
     /// <summary>

@@ -4520,7 +4520,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1431011115}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 4966719baa26e4b0e8231a24d9bd491a, type: 3}
   m_Name: 
@@ -4583,7 +4583,7 @@ Camera:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1431011115}
-  m_Enabled: 1
+  m_Enabled: 0
   serializedVersion: 2
   m_ClearFlags: 1
   m_BackGroundColor: {r: 0.19215687, g: 0.3019608, b: 0.4745098, a: 0}
@@ -6316,7 +6316,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 40bff2f0a5569e50a836ca59eca80f60, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CameraFeedToInference
-  cameraManager: {fileID: 1431011119}
+  cameraManager: {fileID: 1818792350}
   debugDisplay: {fileID: 0}
   modelAsset: {fileID: 5022602860645237092, guid: a8e7627e8e313529eb328c1d5cc192bd, type: 3}
   inputWidth: 224

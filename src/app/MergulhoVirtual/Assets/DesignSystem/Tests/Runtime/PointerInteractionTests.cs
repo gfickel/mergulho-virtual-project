@@ -65,6 +65,120 @@ namespace MergulhoVirtual.DesignSystem.Tests
             Assert.That(clicks, Is.EqualTo(2));
         }
 
+        const string ThemePath = "Assets/DesignSystem/Theme-Light.tss";
+
+        /// <summary>
+        /// The one test in this file that needs the REAL stylesheets: what it pins
+        /// is a USS rule. The theme goes on the document root for this test only
+        /// (SetUp builds a fresh document per test, so nothing leaks into the
+        /// themeless ones). It is loaded through the AssetDatabase because a
+        /// stylesheet cannot be built at runtime and the theme is not under
+        /// Resources — so on a device run this test is skipped, not failed.
+        /// </summary>
+        StyleSheet LoadTheme()
+        {
+#if UNITY_EDITOR
+            var theme = UnityEditor.AssetDatabase.LoadAssetAtPath<StyleSheet>(ThemePath);
+            Assert.That(theme, Is.Not.Null, ThemePath + " did not load as a StyleSheet");
+            return theme;
+#else
+            Assert.Ignore("Needs the design-system theme, which only the editor can load by path.");
+            return null;
+#endif
+        }
+
+        /// <summary>Frames until <paramref name="seconds"/> of REAL time have passed
+        /// — the clock a runtime panel's transitions run on.</summary>
+        static IEnumerator WaitRealtime(float seconds)
+        {
+            float until = Time.realtimeSinceStartup + seconds;
+            while (Time.realtimeSinceStartup < until)
+                yield return null;
+        }
+
+        /// <summary>
+        /// The press tint appears on the frame of the pointer-down and fades out on
+        /// release — the `:active .md-state-layer { transition-duration: 0s }` rule
+        /// in Tokens/_state.uss, pinned on a real component.
+        ///
+        /// <para><b>What this is really testing</b> is that UI Toolkit takes a
+        /// transition from the style being ENTERED, the way CSS does. If it took it
+        /// from the style being left, the rule would do the exact opposite (lagging
+        /// press, instant release) and the first assertion below would read a
+        /// near-zero mid-fade value instead of the pressed one.</para>
+        ///
+        /// <para><b>Why "one frame later" is exact and not a race.</b> A test
+        /// coroutine resumes in the Update phase; the panel restyles and ticks its
+        /// animations later in the same frame. So the value read after one
+        /// <c>yield</c> is whatever the style pass of the event's own frame left
+        /// behind, however long that frame took: the full pressed opacity if the
+        /// press is instant, the transition's START value if it is animated. That is
+        /// also why the release assertion cannot flake on a slow frame — a running
+        /// fade-out has not been advanced at all yet when it is read.</para>
+        ///
+        /// <para><b>Two taps, not one.</b> The engine remembers a COMPLETED
+        /// transition and refuses to start another one to the same end value until
+        /// that record is dropped. The first tap leaves exactly such a record
+        /// (opacity → 0); it is dropped when the press switches to a style with no
+        /// transition, and if it ever is not, the second release would snap instead
+        /// of fading. One tap cannot see that.</para>
+        /// </summary>
+        [UnityTest]
+        public IEnumerator MdButton_PressTintIsInstant_AndFadesOutOnRelease()
+        {
+            _document.rootVisualElement.styleSheets.Add(LoadTheme());
+
+            // No label on purpose: with the real theme a label would resolve to a
+            // dynamic font asset and rasterise glyphs, which this test has no
+            // business depending on in a headless run. Mount sizes the button.
+            var button = new MdButton();
+            int clicks = 0;
+            button.Clicked += () => clicks++;
+            yield return Mount(button);
+
+            var layer = button.Q<VisualElement>(className: "md-state-layer");
+            Assert.That(layer, Is.Not.Null);
+            // Preconditions: the stylesheets really are in force, and at rest the
+            // layer is invisible.
+            Assert.That(layer.resolvedStyle.position, Is.EqualTo(Position.Absolute),
+                "precondition: _state.uss is applied to the state layer");
+            Assert.That(layer.resolvedStyle.opacity, Is.Zero, "precondition: no tint at rest");
+
+            // --md-sys-state-pressed-opacity; TokenDisciplineTests pins the token.
+            const float pressed = 0.10f;
+            // --md-sys-motion-duration-short2 is 0.1 s; three times that, so the
+            // check is about the fade having ended, not about how long it takes.
+            const float fadeOut = 0.3f;
+
+            for (int tap = 1; tap <= 2; tap++)
+            {
+                TestPointer.Press(button);
+                yield return null;
+                Assert.That(layer.resolvedStyle.opacity, Is.EqualTo(pressed).Within(0.001f),
+                    $"tap {tap}: one frame after pointer-down the tint is fully there, not mid-fade");
+
+                // Held: it stays put (nothing is animating towards or away from it).
+                yield return null;
+                Assert.That(layer.resolvedStyle.opacity, Is.EqualTo(pressed).Within(0.001f),
+                    $"tap {tap}: and it holds while the pointer is down");
+
+                TestPointer.Release(button);
+                yield return null;
+                Assert.That(layer.resolvedStyle.opacity, Is.GreaterThan(0f),
+                    $"tap {tap}: one frame after release the tint has not snapped off — it is fading");
+
+                yield return WaitRealtime(fadeOut);
+                yield return null;
+                // At rest again. The button is still focused (and, under this mouse
+                // pointer, hovered): :focus is declared after :hover and its token
+                // is 0, so the resting value is 0 — see _state.uss.
+                Assert.That(layer.resolvedStyle.opacity, Is.Zero,
+                    $"tap {tap}: and it is gone once the fade-out has run");
+            }
+
+            Assert.That(clicks, Is.EqualTo(2), "a press held across frames still completes a click");
+        }
+
         [UnityTest]
         public IEnumerator MdButton_Disabled_DoesNotRaiseClicked()
         {

@@ -197,6 +197,19 @@ public static class Diag
         c.Event(name, k1, v1, k2, v2, k3, v3, k4, v4, k5, v5, k6, v6);
     }
 
+    /// <summary>The wide form, up to ten pairs, for the one event that needs it
+    /// (<c>ar_fps</c>). A pair whose KEY is null is left out of the line, which
+    /// is how a caller writes an optional field.</summary>
+    public static void Event(string name, string k1, DiagValue v1, string k2, DiagValue v2,
+        string k3, DiagValue v3, string k4, DiagValue v4, string k5, DiagValue v5,
+        string k6, DiagValue v6, string k7, DiagValue v7, string k8, DiagValue v8,
+        string k9 = null, DiagValue v9 = default, string k10 = null, DiagValue v10 = default)
+    {
+        DiagController c = Controller;
+        if (c == null || !DiagnosticsBuild.Enabled) return;
+        c.Event(name, k1, v1, k2, v2, k3, v3, k4, v4, k5, v5, k6, v6, k7, v7, k8, v8, k9, v9, k10, v10);
+    }
+
     /// <summary>
     /// The UI router moved to <paramref name="route"/>: writes a <c>route</c>
     /// event and remembers the route for the next tester report. Main thread.

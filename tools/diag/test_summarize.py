@@ -284,6 +284,101 @@ class SummarizeTests(unittest.TestCase):
         self.assertIn("NONE (no part-*.jsonl[.gz] in this folder)", out)
         self.assertFalse((lonely / "session.jsonl").exists())
 
+    def write_session(self, lines, session="sess_nav00001"):
+        d = self.root / INSTALL / session
+        d.mkdir(parents=True)
+        with gzip.open(d / "part-000.jsonl.gz", "wt", encoding="utf-8") as f:
+            f.write(jsonl(lines))
+        return d
+
+    def test_navigation_hitches_display_and_ar_session(self):
+        def nav(t, to, f1, f2, f3):
+            # The app writes "route" when the navigation happens and "nav" three
+            # frames later.
+            return [
+                {"t": t, "k": "ev", "name": "route", "to": to},
+                {"t": t + 0.05, "k": "ev", "name": "nav", "to": to,
+                 "f1_ms": f1, "f2_ms": f2, "f3_ms": f3, "max_ms": max(f1, f2, f3)},
+            ]
+
+        lines = [hdr(0)]
+        lines += [
+            {"t": 0.2, "k": "ev", "name": "display", "hz": 60.0, "peak": 120, "modes": 14},
+            {"t": 0.5, "k": "ev", "name": "route", "to": "home"},   # start route: no nav
+            {"t": 1.0, "k": "ev", "name": "ar_session", "on": False, "ms": 12.5},
+        ]
+        lines += nav(10.0, "praias", 212.0, 30.0, 16.0)      # first visit
+        lines += nav(20.0, "home", 40.0, 16.0, 16.0)          # back to the start route: a repeat
+        lines += nav(30.0, "praias", 20.0, 38.0, 16.0)
+        lines += nav(40.0, "home", 16.0, 16.0, 25.0)
+        lines += nav(50.0, "praias", 41.0, 16.0, 16.0)
+        lines += nav(60.0, "home", 60.0, 16.0, 16.0)
+        lines += nav(70.0, "praias", 16.0, 16.0, 36.0)
+        lines += [
+            {"t": 80.0, "k": "ev", "name": "ar_session", "on": True, "ms": 180.0},
+            {"t": 80.0, "k": "ev", "name": "route", "to": "mergulho"},
+            {"t": 80.1, "k": "ev", "name": "nav", "to": "mergulho",
+             "f1_ms": 480.2, "f2_ms": 33.0, "f3_ms": 33.0, "max_ms": 480.2},
+            {"t": 90.0, "k": "ev", "name": "ar_session", "on": False, "ms": 20.5},
+            {"t": 95.0, "k": "ev", "name": "display", "hz": 120.0, "peak": 120, "modes": 14},
+            {"t": 96.0, "k": "ev", "name": "ar_session", "on": True, "ms": 60.0},
+            {"t": 97.0, "k": "ev", "name": "ar_session", "on": True, "ms": 90.0},
+        ]
+        self.write_session(lines)
+        s = self.load_one()
+
+        self.assertEqual(s.nav_events, 8)
+        self.assertEqual(s.nav["praias"]["first"], 212.0)
+        self.assertEqual(s.nav["praias"]["rest"], [38.0, 41.0, 36.0])
+        # The app started on "home", so its first nav event is already a repeat visit.
+        self.assertIsNone(s.nav["home"]["first"])
+        self.assertEqual(s.nav["home"]["rest"], [40.0, 25.0, 60.0])
+        self.assertEqual(s.nav["mergulho"], {"first": 480.2, "rest": []})
+        self.assertEqual(len(s.displays), 2)
+        self.assertEqual(s.ar_session_ms, {"off": [12.5, 20.5], "on": [180.0, 60.0, 90.0]})
+
+        code, out, _err = run_main(str(self.root))
+        self.assertEqual(code, 0)
+        for expected in (
+            "8 navigation(s)",
+            "praias    ×4   first visit 212.0 · repeat visits: median 38.0 · max 41.0",
+            "home      ×3   visits: median 40.0 · max 60.0",
+            "mergulho  ×1   first visit 480.2",
+            "display     +00:00.2  hz=60.0 peak=120 modes=14",
+            "display     +01:35.0  hz=120.0 peak=120 modes=14",
+            "ar_session  on ×3: median 90.0 ms, max 180.0 ms · off ×2: median 16.5 ms, max 20.5 ms",
+        ):
+            self.assertIn(expected, out)
+
+    def test_navigation_block_is_absent_from_older_sessions_and_survives_junk(self):
+        build_session(self.root)
+        _code, out, _err = run_main(str(self.root))
+        for absent in ("navigation(s)", "  display ", "  ar_session "):
+            self.assertNotIn(absent, out)
+
+        self.write_session([
+            hdr(0),
+            {"t": 1, "k": "ev", "name": "nav"},                                   # no fields at all
+            {"t": 2, "k": "ev", "name": "nav", "to": "praias", "max_ms": "slow"},  # no usable number
+            {"t": 3, "k": "ev", "name": "nav", "to": 7, "f1_ms": 10, "f2_ms": None, "f3_ms": 30},
+            {"t": 4, "k": "ev", "name": "nav", "max_ms": 55.5},                   # no route
+            {"t": 5, "k": "ev", "name": "display"},
+            {"t": 6, "k": "ev", "name": "ar_session", "on": "yes", "ms": 5},
+            {"t": 7, "k": "ev", "name": "ar_session", "on": True},
+            {"t": 8, "k": "ev", "name": "route"},
+        ], session="sess_navjunk0")
+        by_id = {s.session_id: s for s in summarize.load_sessions(self.root)}
+        junk = by_id["sess_navjunk0"]
+        self.assertEqual(junk.nav_events, 2)
+        # max_ms missing -> the longest of the frames that are there.
+        self.assertEqual(junk.nav["7"], {"first": 30.0, "rest": []})
+        self.assertEqual(junk.nav["?"], {"first": 55.5, "rest": []})
+        self.assertEqual(junk.ar_session_ms, {"off": [5.0]})
+        code, out, _err = run_main(str(self.root), "--session", "sess_navjunk0")
+        self.assertEqual(code, 0)
+        self.assertIn("2 navigation(s)", out)
+        self.assertIn("(no fields)", out)
+
     def test_gunzip_tolerant(self):
         payload = b"line one\n" * 5000
         whole = gzip.compress(payload)
