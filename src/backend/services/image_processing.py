@@ -34,13 +34,25 @@ def resize_image_preserving_exif(
     Only downscales: if the image is already within ``max_dim`` it's still
     re-encoded (so the output is consistent JPEG).
 
+    If the EXIF block is too large for a JPEG (> 64 KB) it is dropped and the
+    image is still returned.
+
     :raises ImageDecodeError: Pillow couldn't open the bytes (HEIC without
-        pillow-heif, corrupt file, unsupported format).
+        pillow-heif, corrupt file, unsupported format, decompression bomb).
     """
     try:
         img = Image.open(io.BytesIO(data))
         img.load()
-    except (UnidentifiedImageError, OSError) as e:
+    except (
+        UnidentifiedImageError,
+        OSError,
+        # Pixel count over Pillow's safety limit. Subclasses Exception, not
+        # OSError, so it has to be listed explicitly.
+        Image.DecompressionBombError,
+        # Malformed files surface from the format plugins as these two.
+        ValueError,
+        SyntaxError,
+    ) as e:
         raise ImageDecodeError(str(e)) from e
 
     exif: Optional[bytes] = img.info.get("exif")
@@ -58,5 +70,16 @@ def resize_image_preserving_exif(
         save_kwargs["exif"] = exif
     if icc:
         save_kwargs["icc_profile"] = icc
-    img.save(out, **save_kwargs)
+    try:
+        img.save(out, **save_kwargs)
+    except ValueError:
+        if "exif" not in save_kwargs:
+            raise
+        # JPEG holds EXIF in one APP1 segment (max 64 KB); Pillow raises
+        # ValueError("EXIF data is too long") for a bigger block (possible from
+        # HEIC/PNG/WebP sources). Retry once without it rather than failing the
+        # upload — the untouched original, EXIF intact, is stored separately.
+        del save_kwargs["exif"]
+        out = io.BytesIO()
+        img.save(out, **save_kwargs)
     return out.getvalue()

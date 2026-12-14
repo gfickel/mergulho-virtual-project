@@ -33,8 +33,10 @@ def _parse_date_param(date_str: Optional[str], is_end: bool = False) -> Optional
         return None
 
 
+# Plain `def` (not `async def`): both handlers only make blocking Firestore
+# calls, so FastAPI runs them in its threadpool, off the event loop.
 @router.get("/telemetria")
-async def list_telemetria(
+def list_telemetria(
     request: Request,
     page: int = 1,
     page_size: int = 10,
@@ -98,7 +100,7 @@ async def list_telemetria(
 
 
 @router.get("/telemetria/count")
-async def get_telemetria_count(
+def get_telemetria_count(
     oid: Optional[str] = None,
     date_start: Optional[str] = None,
     date_end: Optional[str] = None,

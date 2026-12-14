@@ -59,11 +59,62 @@ async def test_api_v1_accepts_valid_token(
 
 
 @pytest.mark.asyncio
+async def test_api_v1_jwks_fetch_outage_is_503_not_401(
+    async_client: AsyncClient, prod_mode_no_app_check_init
+):
+    """Failing to download the App Check signing keys says nothing about the
+    token. The app treats 401 as "token is bad" (one retry, then it drops the
+    sighting) and 5xx as "try again later" — so this must be a 503."""
+    from jwt.exceptions import PyJWKClientConnectionError
+
+    with patch(
+        "firebase_admin.app_check.verify_token",
+        side_effect=PyJWKClientConnectionError(
+            'Fail to fetch data from the url, err: "<urlopen error timed out>"'
+        ),
+    ):
+        response = await async_client.get(
+            "/api/v1/avistamentos/count",
+            headers={"X-Firebase-AppCheck": "probably-valid-token"},
+        )
+    assert response.status_code == 503
+    assert "temporarily unavailable" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_api_v1_other_jwk_client_errors_stay_401(
+    async_client: AsyncClient, prod_mode_no_app_check_init
+):
+    # e.g. "Unable to find a signing key that matches <kid>": the keys were
+    # fetched fine and the token's kid isn't among them — that IS a bad token.
+    from jwt.exceptions import PyJWKClientError
+
+    with patch(
+        "firebase_admin.app_check.verify_token",
+        side_effect=PyJWKClientError("Unable to find a signing key"),
+    ):
+        response = await async_client.get(
+            "/api/v1/avistamentos/count",
+            headers={"X-Firebase-AppCheck": "forged-token"},
+        )
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
 async def test_admin_routes_ignore_app_check_header(
-    async_client: AsyncClient, mock_admin_list_services
+    async_client: AsyncClient, mock_admin_list_services, prod_mode_no_app_check_init
 ):
     """Admin routes are protected by IAP at the infra layer, not App Check.
-    They must remain reachable in debug mode regardless of the header.
+
+    Runs with the debug bypass OFF (in debug mode nothing is gated, so the
+    assertion would be vacuous): with no header at all, the admin route still
+    answers while an /api/v1 route is rejected.
     """
-    response = await async_client.get("/avistamentos")
-    assert response.status_code == 200
+    admin = await async_client.get("/avistamentos")
+    assert admin.status_code == 200
+
+    api = await async_client.get("/api/v1/avistamentos/count")
+    assert api.status_code == 401
+
+    # Neither request got as far as touching firebase_admin.
+    prod_mode_no_app_check_init.assert_not_called()

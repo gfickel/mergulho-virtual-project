@@ -7,6 +7,7 @@ api.api when this module is included).
 
 import datetime
 import os
+import re
 from typing import Optional
 
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
@@ -26,9 +27,22 @@ router = APIRouter()
 #   imagens/<registro>.jpg      — display variant, max 1600 px, JPEG q85, EXIF preserved
 _ALLOWED_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 
+# The Idempotency-Key becomes the Firestore doc id and the blob name, so it
+# must be a single slash-free path component ("a/b" is an invalid document
+# path, "a/b/c" addresses a nested document). The app sends 32-char hex GUIDs.
+_IDEMPOTENCY_KEY_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
+
+# Hard cap on the uploaded photo. The app's stated limit is 20 MB; the extra
+# headroom keeps a slightly-over original from being rejected server-side.
+MAX_PHOTO_BYTES = 30 * 1024 * 1024
+
+# Fernando de Noronha is UTC-2 all year (no DST), so a fixed offset is exact
+# and avoids depending on tzdata being installed.
+_NORONHA_TZ = datetime.timezone(datetime.timedelta(hours=-2))
+
 
 @router.post("/avistamentos", status_code=201)
-async def create_avistamento(
+def create_avistamento(
     photo: UploadFile = File(...),
     beach: Optional[str] = Form(None),
     timestamp: str = Form(...),
@@ -44,9 +58,18 @@ async def create_avistamento(
 
     Idempotent: a retry with the same Idempotency-Key returns 200 and the existing doc
     instead of creating a duplicate. The app's JobQueue uses one stable key per submission.
+
+    Plain ``def`` on purpose: Firestore, GCS and Pillow are all blocking, so
+    FastAPI runs this in its threadpool instead of on the single worker's
+    event loop.
     """
     if not idempotency_key:
         raise HTTPException(status_code=400, detail="Idempotency-Key header is required")
+    if not _IDEMPOTENCY_KEY_RE.fullmatch(idempotency_key):
+        raise HTTPException(
+            status_code=400,
+            detail="Idempotency-Key must match [A-Za-z0-9_-]{8,64}",
+        )
 
     registro = idempotency_key
     doc_ref = db.collection("avistamentos").document(registro)
@@ -62,7 +85,13 @@ async def create_avistamento(
     except ValueError:
         raise HTTPException(status_code=400, detail="timestamp must be ISO 8601 / RFC 3339")
 
-    raw = await photo.read()
+    if (photo.size or 0) > MAX_PHOTO_BYTES:
+        raise HTTPException(status_code=413, detail="photo is too large")
+    # Sync read of the spooled upload (this handler runs in the threadpool).
+    # Bounded so the cap still holds if the parser didn't report a size.
+    raw = photo.file.read(MAX_PHOTO_BYTES + 1)
+    if len(raw) > MAX_PHOTO_BYTES:
+        raise HTTPException(status_code=413, detail="photo is too large")
     if not raw:
         raise HTTPException(status_code=400, detail="photo is empty")
 
@@ -82,13 +111,18 @@ async def create_avistamento(
     )
     upload_bytes(f"imagens/{registro}.jpg", display_bytes, "image/jpeg")
 
+    # The app sends a UTC instant; the calendar date of a sighting is the
+    # island's, not UTC's (22:30 on the 13th in Noronha is already the 14th in
+    # UTC). A naive timestamp carries no offset to convert from — keep it as is.
+    local_dt = dt.astimezone(_NORONHA_TZ) if dt.utcoffset() is not None else dt
+
     avistamento = {
         "registro": registro,
         "local": beach or "",
         "data_hora_iso": dt.isoformat(),
-        "dia_registro": str(dt.day),
-        "mes_registro": str(dt.month),
-        "ano_registro": str(dt.year),
+        "dia_registro": str(local_dt.day),
+        "mes_registro": str(local_dt.month),
+        "ano_registro": str(local_dt.year),
         "nome_popular": species_guess or "",
         "observacao": notes or "",
         "modo_registro": "app",
@@ -102,7 +136,7 @@ async def create_avistamento(
 
 
 @router.get("/avistamentos/count")
-async def get_avistamentos_count(
+def get_avistamentos_count(
     dia_registro: Optional[int] = None,
     mes_registro: Optional[int] = None,
     ano_registro: Optional[int] = None,

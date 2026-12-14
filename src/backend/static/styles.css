@@ -667,6 +667,13 @@ code, pre, .mono { font-family: var(--font-mono); }
     align-items: center;
     gap: 8px;
 }
+/* Photo fallback on the detail page (same idea as .thumb in the list): the
+   placeholder is always rendered after the photo link and stays hidden while
+   that link exists; the <img>'s onerror removes the link when the object is
+   missing, which reveals the placeholder and hides the "open original" caption. */
+.photo-card__link ~ .photo-card__placeholder { display: none; }
+.photo-card__caption--photo { display: none; }
+.photo-card__link + .photo-card__caption--photo { display: flex; }
 
 .kv-list {
     display: grid;

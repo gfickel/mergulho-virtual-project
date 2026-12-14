@@ -6,6 +6,7 @@ and latest_post docs can be shaped independently.
 """
 
 import datetime
+import logging
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -164,7 +165,9 @@ async def test_fetch_success_caches_image_updates_doc_and_cleans_stale(
             assert request.url.params["access_token"] == "LONG_LIVED_TOKEN"
             return httpx.Response(200, json={"data": [MEDIA_IMAGE]})
         assert str(request.url) == MEDIA_IMAGE["media_url"]
-        return httpx.Response(200, content=b"jpeg-bytes")
+        return httpx.Response(
+            200, content=b"jpeg-bytes", headers={"content-type": "image/jpeg"}
+        )
 
     async with _client(handler) as client:
         assert await instagram.fetch_latest_post_once(client) is True
@@ -213,6 +216,109 @@ async def test_fetch_image_download_failure_keeps_last_good(mock_ig_db, cache_di
 
     refs["latest_post"].set.assert_not_called()
     assert not (cache_dir / f"{MEDIA_IMAGE['id']}.jpg").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"content-type": "text/html; charset=utf-8"},  # CDN error page with a 200
+        {"content-type": "video/mp4"},
+        {},                                            # no content-type at all
+    ],
+)
+async def test_fetch_non_image_body_keeps_last_good(mock_ig_db, cache_dir, caplog, headers):
+    refs = _fs(mock_ig_db, {"auth": dict(AUTH_DOC), "latest_post": None})
+    last_good = cache_dir / "last-good.jpg"
+    last_good.write_bytes(b"last-good")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/me/media":
+            return httpx.Response(200, json={"data": [MEDIA_IMAGE]})
+        return httpx.Response(200, content=b"<html>not a jpeg</html>", headers=headers)
+
+    async with _client(handler) as client:
+        with caplog.at_level("WARNING", logger="backend.instagram"):
+            assert await instagram.fetch_latest_post_once(client) is False
+
+    refs["latest_post"].set.assert_not_called()
+    assert not (cache_dir / f"{MEDIA_IMAGE['id']}.jpg").exists()
+    assert last_good.read_bytes() == b"last-good"  # cache untouched
+    assert any("not an image" in r.message for r in caplog.records)
+
+
+def _assert_no_token_in_logs(caplog):
+    assert caplog.records, "expected the failure to be logged"
+    for record in caplog.records:
+        line = record.getMessage()
+        assert AUTH_DOC["access_token"] not in line, f"token leaked via {record.name}"
+        assert "access_token" not in line, f"request URL leaked via {record.name}"
+
+
+@pytest.mark.asyncio
+async def test_fetch_failure_never_logs_the_access_token(mock_ig_db, cache_dir, caplog):
+    """Both leak paths at once. Capturing at root INFO means httpx's own
+    "HTTP Request: GET <full url>" line would be caught too, unless main.py
+    keeps the httpx logger at WARNING; and the HTTPStatusError raised for the
+    500 embeds the same URL in str(e)."""
+    _fs(mock_ig_db, {"auth": dict(AUTH_DOC), "latest_post": None})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["access_token"] == AUTH_DOC["access_token"]
+        return httpx.Response(500, json={"error": "instagram hiccup"})
+
+    async with _client(handler) as client:
+        with caplog.at_level(logging.INFO):
+            assert await instagram.fetch_latest_post_once(client) is False
+
+    _assert_no_token_in_logs(caplog)
+    # Still diagnosable: exception type + response status are logged.
+    assert any(
+        "HTTPStatusError" in r.getMessage() and "HTTP 500" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+async def test_fetch_network_error_logs_type_only(mock_ig_db, cache_dir, caplog):
+    _fs(mock_ig_db, {"auth": dict(AUTH_DOC), "latest_post": None})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        # A transport error whose message quotes the URL it was fetching.
+        raise httpx.ConnectError(f"cannot reach {request.url}", request=request)
+
+    async with _client(handler) as client:
+        with caplog.at_level(logging.INFO):
+            assert await instagram.fetch_latest_post_once(client) is False
+
+    _assert_no_token_in_logs(caplog)
+    assert any("ConnectError" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_refresh_failure_never_logs_the_access_token(mock_ig_db, caplog):
+    _fs(mock_ig_db, {"auth": dict(AUTH_DOC, refreshed_at=_iso_days_ago(8))})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["access_token"] == AUTH_DOC["access_token"]
+        return httpx.Response(400, json={"error": "bad token"})
+
+    async with _client(handler) as client:
+        with caplog.at_level(logging.INFO):
+            assert await instagram.refresh_token_once(client) is False
+
+    _assert_no_token_in_logs(caplog)
+    assert any(
+        "refresh FAILED" in r.getMessage() and "HTTP 400" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+def test_httpx_loggers_are_quieted_by_main():
+    # main.py (imported by conftest) must keep httpx/httpcore above INFO:
+    # their INFO/DEBUG lines print full request URLs, token included.
+    assert logging.getLogger("httpx").getEffectiveLevel() >= logging.WARNING
+    assert logging.getLogger("httpcore").getEffectiveLevel() >= logging.WARNING
 
 
 @pytest.mark.asyncio

@@ -14,6 +14,63 @@ async def test_list_avistamentos_html(async_client: AsyncClient, mock_admin_list
 
 
 @pytest.mark.asyncio
+async def test_list_avistamentos_has_no_dead_new_link(
+    async_client: AsyncClient, mock_admin_list_services
+):
+    # No route serves /avistamentos/new (it used to fall through to
+    # /avistamentos/{registro} and show a raw JSON 404).
+    response = await async_client.get("/avistamentos")
+
+    assert response.status_code == 200
+    assert "/avistamentos/new" not in response.text
+    assert "Novo avistamento" not in response.text
+
+
+async def _get_list_page(async_client: AsyncClient, url: str, total: int, n_items: int):
+    """GET the HTML list with count=total and a full/partial page of n_items.
+
+    query_avistamentos' own has_more is forced to True on purpose: the handler
+    must not trust it (a full page says nothing about a next one).
+    """
+    items = [{"registro": f"r{i:03d}", "nome_popular": "Tubarão"} for i in range(n_items)]
+
+    def fake_query(page, page_size, **_filters):
+        return [dict(i) for i in items], page, page_size, True
+
+    with patch(
+        "api.endpoints.avistamentos_admin.query_avistamentos", side_effect=fake_query
+    ), patch(
+        "api.endpoints.avistamentos_admin.count_avistamentos", return_value=total
+    ), patch(
+        "api.endpoints.avistamentos_admin.list_distinct_filter_values",
+        return_value={"beaches": [], "species": []},
+    ):
+        return await async_client.get(url)
+
+
+@pytest.mark.asyncio
+async def test_list_avistamentos_no_next_link_on_full_last_page(async_client: AsyncClient):
+    # Exactly 20 records, page size 10: page 2 is full AND last.
+    response = await _get_list_page(
+        async_client, "/avistamentos?page=2&page_size=10", total=20, n_items=10
+    )
+
+    assert response.status_code == 200
+    assert "page=3" not in response.text
+    assert "page=1&amp;page_size=10" in response.text  # "Anterior" still there
+
+
+@pytest.mark.asyncio
+async def test_list_avistamentos_next_link_when_more_pages(async_client: AsyncClient):
+    response = await _get_list_page(
+        async_client, "/avistamentos?page=1&page_size=10", total=20, n_items=10
+    )
+
+    assert response.status_code == 200
+    assert "page=2&amp;page_size=10" in response.text
+
+
+@pytest.mark.asyncio
 async def test_create_avistamento(async_client: AsyncClient, mock_api_db):
     # Idempotency-Key not yet present in Firestore → endpoint creates the doc.
     mock_doc_ref = MagicMock()
@@ -107,6 +164,199 @@ async def test_create_avistamento_missing_idempotency_key(async_client: AsyncCli
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bad_key",
+    [
+        "a/b",                 # invalid Firestore document path → used to 500
+        "abcd1234/efgh5678",   # long enough, still has a slash
+        "a/b/c",               # would address a nested document
+        "x" * 65,              # over-long
+        "short",               # under 8 chars
+        "has space 123",
+        "dots.are.not.ok",
+    ],
+)
+async def test_create_avistamento_rejects_malformed_idempotency_key(
+    async_client: AsyncClient, mock_api_db, bad_key
+):
+    with patch("api.endpoints.avistamentos_api.upload_bytes") as mock_upload:
+        response = await async_client.post(
+            "/api/v1/avistamentos",
+            headers={"Idempotency-Key": bad_key},
+            data={"timestamp": "2026-05-11T12:00:00Z"},
+            files={"photo": ("photo.jpg", b"fake", "image/jpeg")},
+        )
+
+    assert response.status_code == 400
+    assert "Idempotency-Key" in response.json()["detail"]
+    # Rejected before Firestore or the bucket is touched at all.
+    mock_api_db.collection.assert_not_called()
+    mock_upload.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "good_key",
+    [
+        "0123456789abcdef0123456789ABCDEF",  # what the app sends: 32-hex GUID
+        "x" * 64,                            # upper length bound
+        "ab_cd-12",                          # lower length bound, _ and -
+    ],
+)
+async def test_create_avistamento_accepts_well_formed_idempotency_key(
+    async_client: AsyncClient, mock_api_db, good_key
+):
+    mock_doc_ref = MagicMock()
+    mock_doc_ref.get.return_value.exists = False
+    mock_api_db.collection.return_value.document.return_value = mock_doc_ref
+
+    with patch(
+        "api.endpoints.avistamentos_api.resize_image_preserving_exif",
+        return_value=b"resized",
+    ), patch("api.endpoints.avistamentos_api.upload_bytes") as mock_upload:
+        response = await async_client.post(
+            "/api/v1/avistamentos",
+            headers={"Idempotency-Key": good_key},
+            data={"timestamp": "2026-05-11T12:00:00Z"},
+            files={"photo": ("photo.jpg", b"fake", "image/jpeg")},
+        )
+
+    assert response.status_code == 201
+    assert response.json()["registro"] == good_key
+    mock_api_db.collection.return_value.document.assert_called_once_with(good_key)
+    assert mock_upload.call_args_list[1].args[0] == f"imagens/{good_key}.jpg"
+
+
+@pytest.mark.asyncio
+async def test_create_avistamento_photo_too_large(
+    async_client: AsyncClient, mock_api_db, monkeypatch
+):
+    from api.endpoints import avistamentos_api
+
+    # The real cap is 30 MB (the app's own limit is 20 MB).
+    assert avistamentos_api.MAX_PHOTO_BYTES == 30 * 1024 * 1024
+    # Shrink it so the test doesn't have to push 30 MB through the stack.
+    monkeypatch.setattr(avistamentos_api, "MAX_PHOTO_BYTES", 1024)
+
+    mock_doc_ref = MagicMock()
+    mock_doc_ref.get.return_value.exists = False
+    mock_api_db.collection.return_value.document.return_value = mock_doc_ref
+
+    with patch("api.endpoints.avistamentos_api.upload_bytes") as mock_upload:
+        response = await async_client.post(
+            "/api/v1/avistamentos",
+            headers={"Idempotency-Key": "test-key-413"},
+            data={"timestamp": "2026-05-11T12:00:00Z"},
+            files={"photo": ("photo.jpg", b"x" * 1025, "image/jpeg")},
+        )
+
+    assert response.status_code == 413
+    mock_upload.assert_not_called()
+    mock_doc_ref.set.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_create_avistamento_photo_at_the_limit_is_accepted(
+    async_client: AsyncClient, mock_api_db, monkeypatch
+):
+    from api.endpoints import avistamentos_api
+
+    monkeypatch.setattr(avistamentos_api, "MAX_PHOTO_BYTES", 1024)
+
+    mock_doc_ref = MagicMock()
+    mock_doc_ref.get.return_value.exists = False
+    mock_api_db.collection.return_value.document.return_value = mock_doc_ref
+
+    with patch(
+        "api.endpoints.avistamentos_api.resize_image_preserving_exif",
+        return_value=b"resized",
+    ), patch("api.endpoints.avistamentos_api.upload_bytes") as mock_upload:
+        response = await async_client.post(
+            "/api/v1/avistamentos",
+            headers={"Idempotency-Key": "test-key-fits"},
+            data={"timestamp": "2026-05-11T12:00:00Z"},
+            files={"photo": ("photo.jpg", b"x" * 1024, "image/jpeg")},
+        )
+
+    assert response.status_code == 201
+    assert mock_upload.call_args_list[0].args[1] == b"x" * 1024  # nothing truncated
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "timestamp, expected_date, expected_iso",
+    [
+        # 22:30 on the 13th in Noronha (UTC-2) is already the 14th in UTC.
+        ("2026-12-14T00:30:00Z", ("13", "12", "2026"), "2026-12-14T00:30:00+00:00"),
+        # New Year's Eve, 23:59:59 island time.
+        ("2027-01-01T01:59:59Z", ("31", "12", "2026"), "2027-01-01T01:59:59+00:00"),
+        # Midday UTC: same calendar day on the island.
+        ("2026-05-11T12:00:00Z", ("11", "5", "2026"), "2026-05-11T12:00:00+00:00"),
+        # Naive timestamp: no offset to convert from, taken as is.
+        ("2026-12-14T00:30:00", ("14", "12", "2026"), "2026-12-14T00:30:00"),
+    ],
+)
+async def test_create_avistamento_date_fields_use_island_time(
+    async_client: AsyncClient, mock_api_db, timestamp, expected_date, expected_iso
+):
+    mock_doc_ref = MagicMock()
+    mock_doc_ref.get.return_value.exists = False
+    mock_api_db.collection.return_value.document.return_value = mock_doc_ref
+
+    with patch(
+        "api.endpoints.avistamentos_api.resize_image_preserving_exif",
+        return_value=b"resized",
+    ), patch("api.endpoints.avistamentos_api.upload_bytes"):
+        response = await async_client.post(
+            "/api/v1/avistamentos",
+            headers={"Idempotency-Key": "test-key-date"},
+            data={"timestamp": timestamp},
+            files={"photo": ("photo.jpg", b"fake", "image/jpeg")},
+        )
+
+    assert response.status_code == 201
+    stored = mock_doc_ref.set.call_args.args[0]
+    assert (
+        stored["dia_registro"],
+        stored["mes_registro"],
+        stored["ano_registro"],
+    ) == expected_date
+    # The stored instant itself is not shifted.
+    assert stored["data_hora_iso"] == expected_iso
+    assert response.json()["avistamento"] == stored
+
+
+@pytest.mark.asyncio
+async def test_create_avistamento_decompression_bomb_is_415(
+    async_client: AsyncClient, mock_api_db, monkeypatch
+):
+    # Real bytes through the real Pillow pipeline: a valid image over Pillow's
+    # pixel limit must be a permanent 415, not a 500 the app retries forever.
+    import io
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (400, 400)).save(buf, format="JPEG")
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+
+    mock_doc_ref = MagicMock()
+    mock_doc_ref.get.return_value.exists = False
+    mock_api_db.collection.return_value.document.return_value = mock_doc_ref
+
+    with patch("api.endpoints.avistamentos_api.upload_bytes") as mock_upload:
+        response = await async_client.post(
+            "/api/v1/avistamentos",
+            headers={"Idempotency-Key": "test-key-bomb"},
+            data={"timestamp": "2026-05-11T12:00:00Z"},
+            files={"photo": ("photo.jpg", buf.getvalue(), "image/jpeg")},
+        )
+
+    assert response.status_code == 415
+    mock_upload.assert_not_called()
+    mock_doc_ref.set.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_create_avistamento_invalid_timestamp(async_client: AsyncClient, mock_api_db):
     mock_doc_ref = MagicMock()
     mock_doc_ref.get.return_value.exists = False
@@ -182,6 +432,11 @@ async def test_read_avistamento_html(async_client: AsyncClient, mock_admin_db):
 
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
+    # The image URL is signed blindly, so a record without a photo must fall
+    # back to the placeholder instead of a broken image: the <img> removes
+    # itself on error and the placeholder is already in the page.
+    assert 'onerror="this.parentElement.remove()"' in response.text
+    assert "photo-card__placeholder" in response.text
 
 
 @pytest.mark.asyncio
@@ -217,8 +472,16 @@ async def test_edit_avistamento_form_not_found(async_client: AsyncClient, mock_a
     assert response.status_code == 404
 
 
+@pytest.fixture
+def mock_invalidate_cache():
+    with patch("api.endpoints.avistamentos_admin.invalidate_cache") as mock:
+        yield mock
+
+
 @pytest.mark.asyncio
-async def test_update_avistamento_form(async_client: AsyncClient, mock_admin_db):
+async def test_update_avistamento_form(
+    async_client: AsyncClient, mock_admin_db, mock_invalidate_cache
+):
     mock_doc_ref = MagicMock()
     mock_doc_ref.get.return_value.exists = True
     mock_admin_db.collection.return_value.document.return_value = mock_doc_ref
@@ -228,7 +491,12 @@ async def test_update_avistamento_form(async_client: AsyncClient, mock_admin_db)
         data={
             "registro": "123",          # readonly field — must be dropped
             "nome_popular": "Tubarão-tigre",
-            "observacao": "",           # blank — must be dropped
+            "observacao": "",           # blank free text — operator cleared it → ""
+            "link_instagram": "",       # same, a type="url" input
+            "sexo": "M",                # select with a value — written
+            "modo_registro": "",        # blank select — must be dropped (protects
+                                        # stored values not among the options, e.g. "app")
+            "quantidade": "",           # blank number input — dropped like a select
             "local": "None",            # "None" sentinel — must be dropped
         },
         follow_redirects=False,
@@ -236,12 +504,50 @@ async def test_update_avistamento_form(async_client: AsyncClient, mock_admin_db)
 
     assert response.status_code == 303
     assert response.headers["location"] == "/avistamentos/123"
-    mock_doc_ref.update.assert_called_once_with({"nome_popular": "Tubarão-tigre"})
+    mock_doc_ref.update.assert_called_once_with(
+        {
+            "nome_popular": "Tubarão-tigre",
+            "observacao": "",
+            "link_instagram": "",
+            "sexo": "M",
+        }
+    )
+    # A write can add or retire a filter value — the dropdown cache must go.
+    mock_invalidate_cache.assert_called_once_with()
+
+
+def test_update_avistamento_form_free_text_set_matches_template():
+    """_FREE_TEXT_FIELDS is hand-copied from edit.html — fail loudly if the
+    template gains or loses a free-text input without the set following."""
+    import re
+    from pathlib import Path
+
+    from api.endpoints.avistamentos_admin import _FREE_TEXT_FIELDS
+
+    html = (
+        Path(__file__).resolve().parents[3] / "templates" / "avistamentos" / "edit.html"
+    ).read_text(encoding="utf-8")
+
+    free_text = set()
+    for tag in re.findall(r"<input\b[^>]*>", html):
+        if "readonly" in tag:
+            continue
+        if re.search(r'type="(text|url)"', tag):
+            free_text.add(re.search(r'name="([^"]+)"', tag).group(1))
+    for tag in re.findall(r"<textarea\b[^>]*>", html):
+        free_text.add(re.search(r'name="([^"]+)"', tag).group(1))
+    selects = {
+        re.search(r'name="([^"]+)"', tag).group(1)
+        for tag in re.findall(r"<select\b[^>]*>", html)
+    }
+
+    assert free_text == set(_FREE_TEXT_FIELDS)
+    assert selects and not (selects & _FREE_TEXT_FIELDS)
 
 
 @pytest.mark.asyncio
-async def test_update_avistamento_form_all_fields_blank(
-    async_client: AsyncClient, mock_admin_db
+async def test_update_avistamento_form_only_blank_selects_writes_nothing(
+    async_client: AsyncClient, mock_admin_db, mock_invalidate_cache
 ):
     mock_doc_ref = MagicMock()
     mock_doc_ref.get.return_value.exists = True
@@ -249,12 +555,13 @@ async def test_update_avistamento_form_all_fields_blank(
 
     response = await async_client.post(
         "/avistamentos/123",
-        data={"registro": "123", "observacao": ""},
+        data={"registro": "123", "sexo": "", "modo_registro": "", "local": "None"},
         follow_redirects=False,
     )
 
     assert response.status_code == 303
     mock_doc_ref.update.assert_not_called()
+    mock_invalidate_cache.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -271,7 +578,9 @@ async def test_update_avistamento_form_not_found(async_client: AsyncClient, mock
 
 
 @pytest.mark.asyncio
-async def test_delete_avistamento_form(async_client: AsyncClient, mock_admin_db):
+async def test_delete_avistamento_form(
+    async_client: AsyncClient, mock_admin_db, mock_invalidate_cache
+):
     registro_id = "123"
     mock_doc = MagicMock()
     mock_doc.exists = True
@@ -285,6 +594,7 @@ async def test_delete_avistamento_form(async_client: AsyncClient, mock_admin_db)
     assert response.status_code == 303
     assert response.headers["location"] == "/avistamentos"
     mock_admin_db.collection.return_value.document.return_value.delete.assert_called_once()
+    mock_invalidate_cache.assert_called_once_with()
 
 
 @pytest.mark.asyncio

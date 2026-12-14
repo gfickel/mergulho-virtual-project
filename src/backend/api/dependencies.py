@@ -20,6 +20,16 @@ from fastapi import Header, HTTPException, status
 
 import config  # live-readable so tests can monkey-patch DEBUG_MODE
 
+# Raised by PyJWT's PyJWKClient when the App Check JWKS endpoint can't be
+# fetched (URLError / timeout). firebase_admin.app_check.verify_token only
+# wraps InvalidTokenError/DecodeError into ValueError, so this one reaches us
+# unchanged. Imported defensively: a PyJWT without the class must not break
+# startup — it just means every failure keeps mapping to 401.
+try:
+    from jwt.exceptions import PyJWKClientConnectionError
+except ImportError:
+    PyJWKClientConnectionError = None
+
 logger = logging.getLogger("backend.auth")
 
 _init_lock = threading.Lock()
@@ -47,10 +57,14 @@ def _ensure_firebase_initialized() -> None:
         _initialized = True
 
 
-async def verify_app_check(
+def verify_app_check(
     x_firebase_appcheck: Optional[str] = Header(default=None, alias="X-Firebase-AppCheck"),
 ) -> None:
-    """Reject the request unless it carries a valid App Check token."""
+    """Reject the request unless it carries a valid App Check token.
+
+    Plain ``def`` on purpose: verify_token can block on the JWKS HTTPS fetch,
+    so FastAPI runs this dependency in its threadpool, off the event loop.
+    """
     if config.DEBUG_MODE:
         return
 
@@ -68,6 +82,16 @@ async def verify_app_check(
     except Exception as e:
         # Never log the token itself — only the exception class.
         logger.warning("App Check verification failed: %s", type(e).__name__)
+        if PyJWKClientConnectionError is not None and isinstance(
+            e, PyJWKClientConnectionError
+        ):
+            # We couldn't fetch the signing keys — that says nothing about the
+            # token. 503 makes the client retry later; a 401 would make it give
+            # up on a perfectly valid token after one refresh.
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="App Check verification temporarily unavailable",
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid App Check token",

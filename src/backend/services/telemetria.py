@@ -22,13 +22,16 @@ def query_telemetria(
 
     query = _build_query(oid, date_start, date_end)
 
-    query = query.offset(offset).limit(page_size)
+    # Fetch one row past the page: its presence is what says there is a next
+    # page. (A full page alone can't — it may be exactly the last one.)
+    query = query.offset(offset).limit(page_size + 1)
 
     docs = query.stream()
 
     items = [doc.to_dict() for doc in docs]
 
-    has_more = len(items) == page_size
+    has_more = len(items) > page_size
+    items = items[:page_size]
 
     return items, page, page_size, has_more
 

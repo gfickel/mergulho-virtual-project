@@ -20,8 +20,10 @@ router = APIRouter()
 _CACHE_HEADERS = {"Cache-Control": "public, max-age=300"}
 
 
+# Plain `def` (not `async def`): get_latest_post is a blocking Firestore read,
+# so FastAPI runs these in its threadpool, off the event loop.
 @router.get("/latest-post")
-async def latest_post():
+def latest_post():
     """Latest Instagram post metadata (image served from our own cache)."""
     stored = get_latest_post()
     if not stored:
@@ -30,7 +32,7 @@ async def latest_post():
 
 
 @router.get("/latest-post/image")
-async def latest_post_image():
+def latest_post_image():
     """Cached image bytes for the latest post (what image_url points at)."""
     stored = get_latest_post()
     path = cached_image_path(stored["media_id"]) if stored and stored.get("media_id") else None

@@ -10,6 +10,7 @@ from typing import Annotated, Any, Dict, Optional
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BeforeValidator
+from starlette.concurrency import run_in_threadpool
 
 from config import templates
 from database import db
@@ -18,7 +19,7 @@ from services.avistamentos import (
     count_avistamentos,
     query_avistamentos,
 )
-from services.filter_options import list_distinct_filter_values
+from services.filter_options import invalidate_cache, list_distinct_filter_values
 from services.storage import find_video_blob, generate_signed_url
 
 
@@ -40,8 +41,34 @@ OptionalStrFromForm = Annotated[
 ]
 
 
+# Free-text inputs of templates/avistamentos/edit.html (type="text" / "url"
+# and the textarea). A blank submitted for one of these is the operator
+# clearing the field, so it is written as "". Every other input on that form
+# is a <select> or a number input, where a blank is skipped instead: the
+# browser submits "" whenever the stored value can't be shown by the control
+# (e.g. modo_registro="app" is not among the options), and writing that back
+# would wipe data the operator never touched. `registro` and `concatenado`
+# are readonly and deliberately not listed.
+_FREE_TEXT_FIELDS = frozenset(
+    {
+        "nome_popular",
+        "nome_cientifico",
+        "local",
+        "observador",
+        "responsavel_anotacao",
+        "operadora_empresa_foto",
+        "link_instagram",
+        "outra_ID",
+        "observacao",
+    }
+)
+
+
+# Handlers below are plain `def` (not `async def`) wherever they never await:
+# Firestore, GCS and URL signing are blocking calls, and FastAPI runs sync
+# handlers in its threadpool instead of on the single worker's event loop.
 @router.get("/avistamentos")
-async def list_avistamentos(
+def list_avistamentos(
     request: Request,
     page: int = 1,
     page_size: int = 10,
@@ -66,13 +93,17 @@ async def list_avistamentos(
     total_pages = max(1, (total + page_size - 1) // page_size)
     page = max(1, min(page, total_pages))
 
-    items, page, page_size, has_more = query_avistamentos(
+    # has_more is ignored here: "a full page came back" can't tell a full last
+    # page from one with more behind it. total_pages can (see next_page below).
+    items, page, page_size, _has_more = query_avistamentos(
         page=page,
         page_size=page_size,
         **filter_kwargs,
     )
 
-    # signed-URL generation is local (crypto sign, no network) so it's cheap per row;
+    # Signed-URL generation is NOT local on the VM: there is no private key, so
+    # each URL is signed through the IAM `signBlob` API — one HTTPS call per row
+    # (see services.storage._get_signing_credentials).
     # <img onerror> in the template falls back when the object is missing.
     for a in items:
         try:
@@ -80,7 +111,7 @@ async def list_avistamentos(
         except Exception:
             a["image_url"] = None
 
-    next_page = page + 1 if has_more else None
+    next_page = page + 1 if page < total_pages else None
     prev_page = page - 1 if page > 1 else None
 
     next_page_url = (
@@ -123,7 +154,7 @@ async def list_avistamentos(
 
 
 @router.get("/avistamentos/{registro}")
-async def read_avistamento(request: Request, registro: str):
+def read_avistamento(request: Request, registro: str):
     """HTML detail page for a single avistamento."""
     doc_ref = db.collection("avistamentos").document(registro)
     doc = doc_ref.get()
@@ -164,7 +195,7 @@ async def read_avistamento(request: Request, registro: str):
 
 
 @router.get("/avistamentos/{registro}/edit")
-async def edit_avistamento_form(request: Request, registro: str):
+def edit_avistamento_form(request: Request, registro: str):
     """HTML edit form for a single avistamento."""
     doc_ref = db.collection("avistamentos").document(registro)
     doc = doc_ref.get()
@@ -183,9 +214,13 @@ async def edit_avistamento_form(request: Request, registro: str):
 
 @router.post("/avistamentos/{registro}")
 async def update_avistamento_form(registro: str, request: Request):
-    """Form submit from edit.html. Redirects back to the view page."""
+    """Form submit from edit.html. Redirects back to the view page.
+
+    Stays async because it awaits ``request.form()``; the blocking Firestore
+    calls go through the threadpool so they don't stall the event loop.
+    """
     doc_ref = db.collection("avistamentos").document(registro)
-    doc = doc_ref.get()
+    doc = await run_in_threadpool(doc_ref.get)
 
     if not doc.exists:
         raise HTTPException(status_code=404, detail="Avistamento não encontrado")
@@ -193,18 +228,26 @@ async def update_avistamento_form(registro: str, request: Request):
     form_data = await request.form()
     update_data: Dict[str, Any] = {}
     for key, value in form_data.items():
-        # Ignore empty fields, "None" sentinel, and the readonly registro field.
-        if key != "registro" and value and value != "None" and value != "":
+        # Ignore the readonly registro field and the "None" sentinel.
+        if key == "registro" or value == "None":
+            continue
+        if value:
             update_data[key] = value
+        elif key in _FREE_TEXT_FIELDS:
+            # Blank free-text input = the operator cleared it. Blank selects
+            # (and anything else) are skipped — see _FREE_TEXT_FIELDS.
+            update_data[key] = ""
 
     if update_data:
-        doc_ref.update(update_data)
+        await run_in_threadpool(doc_ref.update, update_data)
+        # An edit can introduce or retire a local / nome_popular value.
+        invalidate_cache()
 
     return RedirectResponse(url=f"/avistamentos/{registro}", status_code=303)
 
 
 @router.post("/avistamentos/{registro}/delete")
-async def delete_avistamento_form(registro: str):
+def delete_avistamento_form(registro: str):
     """Form submit from the view page's danger zone. Redirects to the list."""
     doc_ref = db.collection("avistamentos").document(registro)
     doc = doc_ref.get()
@@ -213,5 +256,7 @@ async def delete_avistamento_form(registro: str):
         raise HTTPException(status_code=404, detail="Avistamento não encontrado")
 
     doc_ref.delete()
+    # The deleted record may have been the last one with its local / nome_popular.
+    invalidate_cache()
 
     return RedirectResponse(url="/avistamentos", status_code=303)

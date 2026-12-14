@@ -19,6 +19,7 @@ from api.dependencies import verify_app_check
 from api.endpoints import (
     avistamentos_admin,
     avistamentos_api,
+    diagnostics_api,
     instagram_api,
     telemetria_admin,
 )
@@ -28,6 +29,7 @@ from config import templates
 api_router = APIRouter(prefix="/api/v1", dependencies=[Depends(verify_app_check)])
 api_router.include_router(avistamentos_api.router, tags=["avistamentos"])
 api_router.include_router(instagram_api.router, tags=["instagram"])
+api_router.include_router(diagnostics_api.router, tags=["diagnostics"])
 
 
 admin_router = APIRouter()
@@ -36,5 +38,5 @@ admin_router.include_router(telemetria_admin.router, tags=["telemetria"])
 
 
 @admin_router.get("/", response_class=HTMLResponse)
-async def index(request: Request):
+def index(request: Request):
     return templates.TemplateResponse("index.html", {"request": request})

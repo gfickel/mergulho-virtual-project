@@ -98,3 +98,63 @@ def test_truncated_jpeg_raises_decode_error():
     data = make_jpeg(400, 400)[:60]
     with pytest.raises(ImageDecodeError):
         resize_image_preserving_exif(data)
+
+
+def test_decompression_bomb_raises_decode_error(monkeypatch):
+    # DecompressionBombError subclasses Exception (not OSError), so it used to
+    # escape as a 500. Lower Pillow's limit instead of building a huge image:
+    # 400x400 is over twice the limit, which is what turns the warning into
+    # the error.
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+    with pytest.raises(ImageDecodeError):
+        resize_image_preserving_exif(make_jpeg(400, 400))
+
+
+@pytest.mark.parametrize("exc", [ValueError("bad chunk"), SyntaxError("broken file")])
+def test_malformed_file_errors_from_plugins_raise_decode_error(monkeypatch, exc):
+    # Format plugins report some malformed files as ValueError / SyntaxError
+    # rather than OSError; both must still surface as ImageDecodeError.
+    def boom(*args, **kwargs):
+        raise exc
+
+    monkeypatch.setattr(Image, "open", boom)
+    with pytest.raises(ImageDecodeError):
+        resize_image_preserving_exif(b"irrelevant")
+
+
+def test_oversized_exif_is_dropped_instead_of_failing():
+    # JPEG can't hold more than 64 KB of EXIF, but PNG/WebP/HEIC sources can
+    # carry more. Real bytes: a PNG whose EXIF block is ~70 KB.
+    exif = Image.Exif()
+    exif[271] = "TestCam"
+    exif[270] = "x" * 70_000               # ImageDescription
+    buf = io.BytesIO()
+    Image.new("RGB", (200, 100), color=(20, 80, 160)).save(buf, format="PNG", exif=exif)
+    source = Image.open(io.BytesIO(buf.getvalue()))
+    assert len(source.info["exif"]) > 65_535  # precondition: really too long
+
+    out = resize_image_preserving_exif(buf.getvalue(), max_dim=1600)
+
+    out_img = Image.open(io.BytesIO(out))
+    assert out_img.format == "JPEG"
+    assert out_img.size == (200, 100)
+    assert "exif" not in out_img.info
+
+
+def test_save_error_unrelated_to_exif_still_propagates(monkeypatch):
+    # The retry is one attempt without EXIF, not a blanket swallow: if the
+    # second save fails too, the error must come out.
+    calls = []
+
+    def always_fails(self, fp, **kwargs):
+        calls.append("exif" in kwargs)
+        raise ValueError("something else entirely")
+
+    exif = Image.Exif()
+    exif[271] = "TestCam"
+    data = make_jpeg(100, 100, exif=exif)
+    monkeypatch.setattr(Image.Image, "save", always_fails)
+
+    with pytest.raises(ValueError):
+        resize_image_preserving_exif(data)
+    assert calls == [True, False]  # with EXIF, then exactly one retry without

@@ -19,6 +19,10 @@ from config import (
 # out via Python's last-resort handler. Uvicorn's own loggers don't propagate,
 # so this adds no duplicate access/error lines.
 logging.basicConfig(level=logging.INFO)
+# httpx logs every request line at INFO, full URL included — and the Instagram
+# Graph calls carry `access_token=` in the query string. Keep that out of the log.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 logger = logging.getLogger("backend.startup")
 

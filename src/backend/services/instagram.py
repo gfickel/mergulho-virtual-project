@@ -137,6 +137,19 @@ def build_public_post(stored: Dict[str, Any]) -> Dict[str, str]:
     }
 
 
+def _describe_http_error(e: httpx.HTTPError) -> str:
+    """Log-safe summary of an httpx failure: exception type, plus the response
+    status when there is one.
+
+    Never ``str(e)`` and never the URL — for HTTPStatusError both embed the
+    request URL, whose query string carries ``access_token=``.
+    """
+    response = getattr(e, "response", None)
+    if response is not None:
+        return f"{type(e).__name__}, HTTP {response.status_code}"
+    return type(e).__name__
+
+
 def _cleanup_cache_except(keep_name: str) -> None:
     """Drop stale cached media files, keeping only the current one."""
     try:
@@ -196,10 +209,20 @@ async def fetch_latest_post_once(client: Optional[httpx.AsyncClient] = None) -> 
                 norm["media_id"],
             )
             return False
+        # Whatever came back is written as <media_id>.jpg and served as
+        # image/jpeg — don't cache an HTML error page or a video by mistake.
+        content_type = img_resp.headers.get("content-type", "")
+        if not content_type.lower().startswith("image/"):
+            logger.warning(
+                "[instagram] media %s download is not an image (content-type %r) "
+                "— keeping last good post",
+                norm["media_id"], content_type,
+            )
+            return False
     except httpx.HTTPError as e:
         logger.warning(
-            "[instagram] fetch failed (%s: %s) — last good post keeps serving",
-            type(e).__name__, e,
+            "[instagram] fetch failed (%s) — last good post keeps serving",
+            _describe_http_error(e),
         )
         return False
     finally:
@@ -275,8 +298,8 @@ async def refresh_token_once(client: Optional[httpx.AsyncClient] = None) -> bool
         payload = resp.json()
     except httpx.HTTPError as e:
         logger.error(
-            "[instagram] token refresh FAILED (%s: %s) — token still expires at %s",
-            type(e).__name__, e, auth.get("expires_at"),
+            "[instagram] token refresh FAILED (%s) — token still expires at %s",
+            _describe_http_error(e), auth.get("expires_at"),
         )
         return False
     finally:
