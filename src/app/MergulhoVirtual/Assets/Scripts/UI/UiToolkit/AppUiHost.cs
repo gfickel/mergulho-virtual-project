@@ -79,6 +79,7 @@ public class AppUiHost : MonoBehaviour
     ArticlesViewModel articlesViewModel;
     ArticleViewModel articleViewModel;
     UiServiceAdapters.ArticleCatalogAdapter articleCatalogAdapter;
+    UiServiceAdapters.ArticleMediaAdapter articleMediaAdapter;
     UiServiceAdapters.ConditionsServiceAdapter conditionsAdapter;
     UiServiceAdapters.TideServiceAdapter tideAdapter;
     UiServiceAdapters.ActiveBeachAdapter activeBeachAdapter;
@@ -261,6 +262,13 @@ public class AppUiHost : MonoBehaviour
         articleCatalogAdapter = new UiServiceAdapters.ArticleCatalogAdapter();
         articlesViewModel = new ArticlesViewModel(articleCatalogAdapter);
         articleViewModel = new ArticleViewModel(articleCatalogAdapter);
+        // The articles' downloadable photos and videos. Built HERE, at app start, for
+        // the reason the sightings adapter is: its constructor is what loads the job
+        // queue, so a download the previous run left half-done resumes on launch
+        // rather than the next time somebody opens the article list. It is also where
+        // files the library no longer references are swept. Like the video player, it
+        // is handed to the two SCREENS, not to their ViewModels — it returns textures.
+        articleMediaAdapter = new UiServiceAdapters.ArticleMediaAdapter(articleCatalogAdapter.Media);
         EnsureDiagnostics();
     }
 
@@ -405,6 +413,8 @@ public class AppUiHost : MonoBehaviour
         tideAdapter?.Dispose();
         activeBeachAdapter?.Dispose();
         sightingReportsAdapter?.Dispose();
+        // Unhooks from the queue and destroys any decoded photo still held.
+        articleMediaAdapter?.Dispose();
         arSelectionAdapter?.Dispose();
         arViewModeAdapter?.Dispose();
         // Both hold engine resources the GC will not reclaim on its own: a
@@ -553,7 +563,7 @@ public class AppUiHost : MonoBehaviour
         // fixed, so this feature is reached the way Sobre is. The sprite loader is
         // LoadArticleSprite, NOT the beach or species one — an article's `hero`/`src`
         // carries its own Resources folder, so the path must not be prefixed.
-        var conteudos = new ArticlesScreen(articlesViewModel, LoadArticleSprite);
+        var conteudos = new ArticlesScreen(articlesViewModel, LoadArticleSprite, articleMediaAdapter);
         conteudos.ArticleRequested += OnArticleRequested;
         conteudos.BackRequested += () => router?.Back();
         r.Register(conteudos);
@@ -568,7 +578,8 @@ public class AppUiHost : MonoBehaviour
             videoPlaybackAdapter,
             new UiServiceAdapters.SpeciesCatalogAdapter(),
             new UiServiceAdapters.BeachCatalogAdapter(),
-            LoadArticleSprite);
+            LoadArticleSprite,
+            articleMediaAdapter);
         conteudo.BackRequested += () => router?.Back();
         // Reuses the Praia detalhe handler, so an article's species link lands on the
         // same Espécie screen by the same path — one answer to "open this species".

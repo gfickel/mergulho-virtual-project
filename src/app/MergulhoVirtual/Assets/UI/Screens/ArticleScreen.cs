@@ -57,6 +57,26 @@ namespace MergulhoVirtual.UI
     /// <see cref="EspecieScreen.OnExit"/>. Note the player instance is <b>shared</b>
     /// with that screen; the router only ever shows one screen, so that is safe
     /// precisely because both release it on the way out.</para>
+    ///
+    /// <para><b>A photo that is not on the phone yet is drawn as a placeholder — and
+    /// only such a photo.</b> An image block or a cover that names a downloadable
+    /// file (<see cref="ArticleBlock.Media"/>, <see cref="ArticleViewModel.HeroMedia"/>)
+    /// always occupies its box: the photo once it is downloaded and decoded,
+    /// otherwise a tile with a glyph and a line that says what a tap does — start
+    /// the one download that fetches everything (<see cref="IArticleMedia.DownloadAll"/>).
+    /// A BUNDLED image that fails to resolve keeps the older rule and draws nothing:
+    /// that is a missing asset, which no tap can fix. Caption and credit ride with
+    /// the PHOTO, never with the placeholder — a credit names the author of an image
+    /// the reader can see.</para>
+    ///
+    /// <para><b>A file arriving swaps its placeholder for the photo IN PLACE.</b>
+    /// <see cref="OnMediaChanged"/> repaints the figures and the hero where they
+    /// stand and never calls <see cref="Render"/>: rebuilding the block list would
+    /// drop the video card that owns the player, i.e. stop a clip the reader is
+    /// watching because a photo three screens down finished downloading. The same
+    /// reason a video card's play URL (local file if downloaded, else the stream) is
+    /// resolved ONCE, when the card is built — the card is matched to the player by
+    /// that string.</para>
     /// </summary>
     public sealed class ArticleScreen : VisualElement, IAppScreen
     {
@@ -94,6 +114,11 @@ namespace MergulhoVirtual.UI
         /// <summary>Trailing affordance on both cross-reference rows.</summary>
         const string RefChevronIconName = "chevron_right";
 
+        /// <summary>How often the download is re-read while it is queued and this
+        /// screen is showing, ms — the same once-a-second
+        /// <see cref="ArticlesScreen.MediaPollMs"/>, for the same reasons.</summary>
+        const long MediaPollMs = ArticlesScreen.MediaPollMs;
+
         /// <summary>Glyph per callout tone, paired with
         /// <see cref="ArticleViewModel.CalloutLabelFor"/> so the mark and the word can
         /// never disagree. Indexed by <see cref="ArticleCalloutTone"/>.</summary>
@@ -113,10 +138,19 @@ namespace MergulhoVirtual.UI
         readonly ISpeciesCatalog speciesCatalog;
         readonly IBeachCatalog beachCatalog;
         readonly Func<string, Sprite> loadArticleSprite;
+        readonly IArticleMedia media;
 
         readonly VisualElement content;
         readonly ScrollView scroll;
         readonly MvHeroHeader hero;
+
+        /// <summary>
+        /// Stands in the hero's slot for a downloadable cover that is not on the
+        /// phone. A child of <see cref="hero"/>, inserted BEHIND its controls plane,
+        /// so the floating back button stays exactly where it is with a photo — the
+        /// screen is never a dead end while the cover is missing.
+        /// </summary>
+        readonly MediaPlaceholder heroPlaceholder;
 
         /// <summary>
         /// The back affordance for an article with <b>no</b> hero photo — one of the
@@ -141,7 +175,18 @@ namespace MergulhoVirtual.UI
         /// from the player rather than rebuilt.</summary>
         readonly List<VideoCard> cards = new List<VideoCard>();
 
+        /// <summary>Every DOWNLOADABLE figure currently in the tree, in block order —
+        /// kept for the same reason as <see cref="cards"/>: its two faces are flipped
+        /// in place, never rebuilt.</summary>
+        readonly List<FigureSlot> figures = new List<FigureSlot>();
+
+        /// <summary>Id of the open article's downloadable cover, or null when it has
+        /// none (a bundled cover, or no cover).</summary>
+        string heroMediaId;
+
         IVisualElementScheduledItem progressTick;
+        IVisualElementScheduledItem mediaTick;
+        bool pollingMedia;
         bool subscribed;
 
         /// <summary>The back button was tapped — pop the back stack.</summary>
@@ -167,13 +212,15 @@ namespace MergulhoVirtual.UI
             IVideoPlayback videoPlayback = null,
             ISpeciesCatalog speciesCatalog = null,
             IBeachCatalog beachCatalog = null,
-            Func<string, Sprite> articleSpriteLoader = null)
+            Func<string, Sprite> articleSpriteLoader = null,
+            IArticleMedia articleMedia = null)
         {
             vm = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
             this.videoPlayback = videoPlayback;
             this.speciesCatalog = speciesCatalog;
             this.beachCatalog = beachCatalog;
             loadArticleSprite = articleSpriteLoader;
+            media = articleMedia;
 
             AddToClassList("mv-conteudo");
             pickingMode = PickingMode.Ignore;
@@ -195,6 +242,13 @@ namespace MergulhoVirtual.UI
             hero.AddToClassList("mv-conteudo__hero");
             hero.BackClicked += () => BackRequested?.Invoke();
             scroll.Add(hero);
+
+            // Index 0 = painted first = behind the hero's photo, scrim and controls.
+            // The controls plane is hit-transparent except for the back button itself
+            // (MvHeroHeader documents that taps on the empty photo fall through), so
+            // the tile takes the tap everywhere the button is not.
+            heroPlaceholder = BuildMediaPlaceholder("mv-conteudo__placeholder--hero");
+            hero.Insert(0, heroPlaceholder.Root);
 
             navRow = BuildNavRow();
             scroll.Add(navRow);
@@ -223,10 +277,14 @@ namespace MergulhoVirtual.UI
 
         public void OnEnter()
         {
+            // Before subscribing: the bytes may have moved while this screen was
+            // hidden, and the Render() below paints whatever this finds.
+            media?.Refresh();
             if (!subscribed)
             {
                 vm.Changed += OnViewModelChanged;
                 if (videoPlayback != null) videoPlayback.Changed += OnPlaybackChanged;
+                if (media != null) media.Changed += OnMediaChanged;
                 subscribed = true;
             }
             Render();
@@ -264,22 +322,205 @@ namespace MergulhoVirtual.UI
         void Teardown()
         {
             StopProgressTick();
+            StopMediaTick();
             StopVideo();
             if (!subscribed) return;
             vm.Changed -= OnViewModelChanged;
             if (videoPlayback != null) videoPlayback.Changed -= OnPlaybackChanged;
             subscribed = false;
+            if (media == null) return;
+            media.Changed -= OnMediaChanged;
+            ReleasePhotos();
         }
 
         /// <summary>
         /// The article changed underneath the screen — which can happen without leaving
         /// it, because an article may be opened from another article. Any clip playing
-        /// belongs to the old body, so it is stopped before the repaint drops its card.
+        /// belongs to the old body, so it is stopped before the repaint drops its card —
+        /// and the old body's photos are handed back before the new one asks for its
+        /// own, so a chain of articles does not accumulate every photo it passed.
         /// </summary>
         void OnViewModelChanged()
         {
             StopVideo();
+            ReleasePhotos();
             Render();
+        }
+
+        // ---- Downloadable media ---------------------------------------------
+
+        /// <summary>A placeholder tile's two moving parts.</summary>
+        sealed class MediaPlaceholder
+        {
+            public VisualElement Root;
+            public MdIcon Icon;
+            public Label Label;
+        }
+
+        /// <summary>One downloadable figure: both of its faces, and the two lines that
+        /// belong to the photo. <see cref="Caption"/> / <see cref="Credit"/> are null
+        /// when the block has none.</summary>
+        sealed class FigureSlot
+        {
+            public string MediaId;
+            public Image Image;
+            public MediaPlaceholder Placeholder;
+            public Label Caption;
+            public Label Credit;
+        }
+
+        /// <summary>
+        /// The tile that stands where a not-yet-downloaded photo will be: a glyph and
+        /// one line, both from <see cref="ArticleFormatter"/>, and the whole tile a tap
+        /// target for <see cref="RequestDownload"/>. Absolutely positioned — it fills
+        /// whatever box it is put in (a figure's media well, the hero).
+        /// </summary>
+        MediaPlaceholder BuildMediaPlaceholder(string modifierClass)
+        {
+            var root = new VisualElement { focusable = true };
+            root.AddToClassList("mv-conteudo__placeholder");
+            if (!string.IsNullOrEmpty(modifierClass)) root.AddToClassList(modifierClass);
+            root.style.display = DisplayStyle.None;
+
+            var icon = new MdIcon();
+            icon.AddToClassList("mv-conteudo__placeholder-icon");
+            root.Add(icon);
+
+            var label = new Label { pickingMode = PickingMode.Ignore };
+            label.AddToClassList("md-typescale-label-large");
+            label.AddToClassList("mv-conteudo__placeholder-label");
+            root.Add(label);
+
+            var stateLayer = new VisualElement { pickingMode = PickingMode.Ignore };
+            stateLayer.AddToClassList("md-state-layer");
+            root.Add(stateLayer);
+
+            root.AddManipulator(new Clickable(RequestDownload));
+            return new MediaPlaceholder { Root = root, Icon = icon, Label = label };
+        }
+
+        /// <summary>
+        /// A placeholder was tapped: start the download — of everything, there is one
+        /// action. Fire-and-forget; while one is already queued it changes nothing.
+        /// Internal so the EditMode suite can drive it (a <c>Clickable</c> needs a
+        /// panel).
+        /// </summary>
+        internal void RequestDownload() => media?.DownloadAll();
+
+        /// <summary>One poll. The schedule calls it; a test calls it directly.</summary>
+        internal void PollMedia() => media?.Refresh();
+
+        /// <summary>Whether the once-a-second poll is running — true only while this
+        /// screen is entered and a download is queued.</summary>
+        internal bool IsPollingMedia => pollingMedia;
+
+        /// <summary>
+        /// A file landed, a photo finished decoding, or the poll found the numbers
+        /// moved. <b>Repaints in place and must never call <see cref="Render"/></b> —
+        /// see the class remarks: a rebuild would stop a playing clip.
+        /// </summary>
+        void OnMediaChanged() => RenderMediaState();
+
+        /// <summary>
+        /// The poll runs only while ALL of these hold: the screen is entered, a
+        /// download is queued, and this article has something a download could
+        /// change — an article with no downloadable photo has nothing to repaint,
+        /// whatever the queue is doing.
+        /// </summary>
+        void UpdateMediaTick()
+        {
+            bool wanted = subscribed && media != null && media.Status.IsActive
+                          && (figures.Count > 0 || heroMediaId != null);
+            if (!wanted)
+            {
+                StopMediaTick();
+                return;
+            }
+            if (pollingMedia) return;
+            pollingMedia = true;
+            if (mediaTick == null) mediaTick = schedule.Execute(PollMedia).Every(MediaPollMs);
+            else mediaTick.Resume();
+        }
+
+        void StopMediaTick()
+        {
+            pollingMedia = false;
+            mediaTick?.Pause();
+        }
+
+        /// <summary>
+        /// Lets go of every decoded photo this screen is showing, then has the
+        /// service destroy them. The elements are cleared FIRST so nothing in the
+        /// tree is left pointing at a destroyed texture, and the slots are forgotten
+        /// so the release's own <see cref="IArticleMedia.Changed"/> finds nothing to
+        /// re-request.
+        /// </summary>
+        void ReleasePhotos()
+        {
+            if (media == null) return;
+            foreach (var figure in figures) figure.Image.image = null;
+            figures.Clear();
+            if (heroMediaId != null) hero.SetImage((Texture2D)null);
+            heroMediaId = null;
+            media.ReleaseImages();
+        }
+
+        /// <summary>
+        /// Paints every downloadable figure and the downloadable hero from the
+        /// service: photo, placeholder, or — in the beat between a file landing and
+        /// its decode finishing — the bare media well.
+        ///
+        /// <para>Textures are only asked for while the screen is entered: asking is
+        /// what starts a decode.</para>
+        /// </summary>
+        void RenderMediaState()
+        {
+            UpdateMediaTick();
+            if (media == null) return;
+
+            var status = media.Status;
+            string label = ArticleFormatter.MediaPlaceholderLabel(status) ?? "";
+            string icon = ArticleFormatter.MediaPlaceholderIcon(status.State);
+
+            foreach (var figure in figures)
+            {
+                Texture2D texture = subscribed ? media.Image(figure.MediaId) : null;
+                bool photo = texture != null;
+                figure.Image.image = texture;
+                figure.Image.style.display = photo ? DisplayStyle.Flex : DisplayStyle.None;
+                PaintPlaceholder(figure.Placeholder, !photo && !media.IsAvailable(figure.MediaId), icon, label);
+
+                // `display`, not `visibility`: under a placeholder the two lines are
+                // ABSENT, the same as for a figure authored without them — reserved
+                // blank rows under a grey tile would read as a rendering fault for as
+                // long as the user has not downloaded anything, which may be for ever.
+                // The cost is one reflow per photo as it lands.
+                var lines = photo ? DisplayStyle.Flex : DisplayStyle.None;
+                if (figure.Caption != null) figure.Caption.style.display = lines;
+                if (figure.Credit != null) figure.Credit.style.display = lines;
+            }
+
+            if (heroMediaId == null)
+            {
+                heroPlaceholder.Root.style.display = DisplayStyle.None;
+                return;
+            }
+
+            Texture2D cover = subscribed ? media.Image(heroMediaId) : null;
+            hero.SetImage(cover);
+            PaintPlaceholder(heroPlaceholder, cover == null && !media.IsAvailable(heroMediaId), icon, label);
+
+            // The cover's credit belongs to the photo too.
+            bool showCredit = cover != null && vm.HasHeroCredit;
+            heroCreditLabel.text = showCredit ? vm.HeroCreditText : "";
+            heroCreditLabel.style.display = showCredit ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        static void PaintPlaceholder(MediaPlaceholder placeholder, bool show, string icon, string label)
+        {
+            placeholder.Root.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            placeholder.Icon.Icon = icon;
+            placeholder.Label.text = label;
         }
 
         /// <summary>
@@ -374,6 +615,7 @@ namespace MergulhoVirtual.UI
         {
             blocks.Clear();
             cards.Clear();
+            figures.Clear();
 
             var list = vm.Blocks;   // already filtered to IsRenderable — see the remarks
             bool previousWasRef = false;
@@ -400,6 +642,7 @@ namespace MergulhoVirtual.UI
             }
 
             RenderVideoState();
+            RenderMediaState();
         }
 
         VisualElement BuildBlock(ArticleBlock block)
@@ -628,17 +871,28 @@ namespace MergulhoVirtual.UI
         /// <para>A path that does not resolve draws <b>nothing at all</b> rather than an
         /// empty frame with an orphaned caption — an image nobody can see is not a
         /// figure, and its caption describes something that is not on screen.</para>
+        ///
+        /// <para><b>A DOWNLOADABLE image is the exception</b>
+        /// (<see cref="ArticleBlock.Media"/>): it always gets its box, with a
+        /// placeholder in it until the file is on the phone — see
+        /// <see cref="RenderMediaState"/>. With no <see cref="IArticleMedia"/> wired
+        /// such a block has nothing to show and is dropped like an unresolved path.</para>
         /// </summary>
         VisualElement BuildImage(ArticleBlock block)
         {
-            var sprite = loadArticleSprite?.Invoke(block.Src);
-            if (sprite == null) return null;
+            bool downloadable = block.HasMedia && media != null;
+            Sprite sprite = null;
+            if (!downloadable)
+            {
+                sprite = block.HasSrc ? loadArticleSprite?.Invoke(block.Src) : null;
+                if (sprite == null) return null;
+            }
 
             var figure = new VisualElement { pickingMode = PickingMode.Ignore };
             figure.AddToClassList("mv-conteudo__figure");
 
-            var media = new VisualElement { pickingMode = PickingMode.Ignore };
-            media.AddToClassList("mv-conteudo__figure-media");
+            var well = new VisualElement { pickingMode = PickingMode.Ignore };
+            well.AddToClassList("mv-conteudo__figure-media");
             var image = new Image
             {
                 pickingMode = PickingMode.Ignore,
@@ -646,8 +900,21 @@ namespace MergulhoVirtual.UI
                 sprite = sprite,
             };
             image.AddToClassList("mv-conteudo__figure-image");
-            media.Add(image);
-            figure.Add(media);
+            well.Add(image);
+            figure.Add(well);
+
+            FigureSlot slot = null;
+            if (downloadable)
+            {
+                slot = new FigureSlot
+                {
+                    MediaId = block.Media,
+                    Image = image,
+                    Placeholder = BuildMediaPlaceholder(null),
+                };
+                well.Add(slot.Placeholder.Root);
+                figures.Add(slot);
+            }
 
             string caption = vm.CaptionFor(block);
             if (caption != null)
@@ -657,6 +924,7 @@ namespace MergulhoVirtual.UI
                 label.AddToClassList("md-typescale-body-small");
                 label.AddToClassList("mv-conteudo__figure-caption");
                 figure.Add(label);
+                if (slot != null) slot.Caption = label;
             }
 
             string credit = vm.CreditFor(block);
@@ -666,6 +934,7 @@ namespace MergulhoVirtual.UI
                 label.AddToClassList("md-typescale-label-small");
                 label.AddToClassList("mv-conteudo__credit");
                 figure.Add(label);
+                if (slot != null) slot.Credit = label;
             }
             return figure;
         }
@@ -815,7 +1084,7 @@ namespace MergulhoVirtual.UI
             // — the same call EspecieScreen makes about its whole video section.
             if (videoPlayback == null || !videoPlayback.IsAvailable) return null;
 
-            var card = new VideoCard { Url = block.Url };
+            var card = new VideoCard { Url = PlayUrl(block) };
 
             card.Root = new VisualElement { pickingMode = PickingMode.Ignore };
             card.Root.AddToClassList("mv-conteudo__card");
@@ -893,6 +1162,31 @@ namespace MergulhoVirtual.UI
             card.Track.RegisterCallback<PointerUpEvent>(e => OnTrackPointerUp(e, index));
 
             return card.Root;
+        }
+
+        /// <summary>
+        /// What a clip's card hands the player: the local file when the video has
+        /// been downloaded, otherwise its HTTPS stream — which is today's behaviour
+        /// and stays the behaviour for every clip nobody downloaded.
+        ///
+        /// <para><b>Resolved once, when the card is built, and that is deliberate.</b>
+        /// The card is matched to the player by this exact string
+        /// (<see cref="PlayingCard"/> compares it with <see cref="IVideoPlayback.Url"/>),
+        /// so it must not change under a clip that is playing. A video that finishes
+        /// downloading while its article is open therefore keeps streaming until the
+        /// article is next opened.</para>
+        ///
+        /// <para>The local form is a bare absolute path under
+        /// <c>Application.persistentDataPath</c>, which is what
+        /// <c>VideoPlayer.url</c> takes for a file. Verified on a device (Galaxy S25,
+        /// 2026-12-14: the extractor opened the file under <c>article_media/</c>); the
+        /// Linux editor cannot decode H.264 at all, so this branch can only be
+        /// checked on a phone.</para>
+        /// </summary>
+        string PlayUrl(ArticleBlock block)
+        {
+            string local = block.HasMedia && media != null ? media.LocalPath(block.Media) : null;
+            return !string.IsNullOrEmpty(local) ? local : block.Url;
         }
 
         /// <summary>The card that currently owns the shared player, or null.</summary>
@@ -1089,16 +1383,29 @@ namespace MergulhoVirtual.UI
             bool has = vm.HasArticle;
             body.style.display = has ? DisplayStyle.Flex : DisplayStyle.None;
 
-            var sprite = has && vm.HasHeroImage ? loadArticleSprite?.Invoke(vm.HeroImage) : null;
-            hero.SetImage(sprite);
+            // A downloadable cover wins over a bundled one, and — unlike a bundled
+            // path that failed to resolve — keeps the hero's slot whether or not the
+            // file is on the phone: RenderMediaState puts the photo or the
+            // placeholder in it.
+            heroMediaId = has && vm.HasHeroMedia && media != null ? vm.HeroMedia : null;
+
+            Sprite sprite = null;
+            if (heroMediaId == null)
+            {
+                sprite = has && vm.HasHeroImage ? loadArticleSprite?.Invoke(vm.HeroImage) : null;
+                hero.SetImage(sprite);
+            }
+            bool heroShown = sprite != null || heroMediaId != null;
             // Exactly one of the two back affordances is drawn — see navRow's remarks.
-            hero.style.display = sprite != null ? DisplayStyle.Flex : DisplayStyle.None;
-            navRow.style.display = sprite != null ? DisplayStyle.None : DisplayStyle.Flex;
+            hero.style.display = heroShown ? DisplayStyle.Flex : DisplayStyle.None;
+            navRow.style.display = heroShown ? DisplayStyle.None : DisplayStyle.Flex;
 
             if (!has)
             {
                 blocks.Clear();
                 cards.Clear();
+                figures.Clear();
+                RenderMediaState();
                 return;
             }
 

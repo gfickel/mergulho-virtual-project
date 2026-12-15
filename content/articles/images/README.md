@@ -8,6 +8,9 @@ Editor**. Reference it from an article as `Articles/<nome-do-arquivo-sem-extensÃ
 Nothing is copied by `make articles-check` â€” validation accepts a file staged here as resolvable so
 CI passes before the install has happened.
 
+Everything here ships **inside the APK**. A photo or video the app should *download after install*
+goes in [`../media/`](../media/) instead (see that folder's README).
+
 Photos already in the project do **not** belong here: use `Beaches/<nome>` and `Animals/<nome>`
 directly. This folder is currently empty on purpose (the placeholder articles reuse existing
 photos); this README only keeps the directory in git.

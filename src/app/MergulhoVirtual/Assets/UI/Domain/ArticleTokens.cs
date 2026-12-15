@@ -42,6 +42,10 @@ namespace MergulhoVirtual.UI
         public const string ToneSuccess = "success";
         public const string ToneError = "error";
 
+        // Media `kind` values — the two the top-level `media` table carries.
+        public const string MediaImage = "image";
+        public const string MediaVideo = "video";
+
         /// <summary>
         /// Parses a block <c>type</c> token. Returns false for an unrecognised or
         /// blank token — <b>both</b> are worth a warning here, unlike
@@ -95,6 +99,24 @@ namespace MergulhoVirtual.UI
                 case ToneWarning: tone = ArticleCalloutTone.Warning; return true;
                 case ToneSuccess: tone = ArticleCalloutTone.Success; return true;
                 case ToneError: tone = ArticleCalloutTone.Error; return true;
+                default: return false;
+            }
+        }
+
+        /// <summary>
+        /// Parses a media entry's <c>kind</c>. False for a blank or unrecognised
+        /// token, and the entry is then DROPPED rather than guessed at: the kind
+        /// decides whether the bytes are handed to an image decoder or a video
+        /// player, and there is no neutral default the way <c>Info</c> is for a
+        /// callout tone.
+        /// </summary>
+        public static bool TryParseMediaKind(string token, out ArticleMediaKind kind)
+        {
+            kind = ArticleMediaKind.Image;
+            switch (Normalize(token))
+            {
+                case MediaImage: kind = ArticleMediaKind.Image; return true;
+                case MediaVideo: kind = ArticleMediaKind.Video; return true;
                 default: return false;
             }
         }

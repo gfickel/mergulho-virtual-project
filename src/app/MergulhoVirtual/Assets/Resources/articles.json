@@ -1,6 +1,16 @@
 {
   "schemaVersion": 1,
   "_generated": "tools/build_articles.py — do not hand-edit; edit content/articles/*.md and run `make articles`",
+  "mediaBaseUrl": "https://storage.googleapis.com/conteudos-educacionais/",
+  "media": [
+    {
+      "id": "tubarao-limao.mp4",
+      "kind": "video",
+      "object": "videos/reelsvideo.io_1780764982422.mp4",
+      "sha256": "dbd6635470bbfdbc17419632d5bb8d3a2a2a2cefa0ad39faff618e85a93aa4fd",
+      "bytes": 2921398
+    }
+  ],
   "articles": [
     {
       "id": "bem-vindo-ao-mergulho-virtual",
@@ -140,7 +150,8 @@
         {
           "type": "video",
           "url": "https://storage.googleapis.com/conteudos-educacionais/videos/reelsvideo.io_1780764982422.mp4",
-          "title": "Tubarão-limão em ação"
+          "title": "Tubarão-limão em ação",
+          "media": "tubarao-limao.mp4"
         },
         {
           "type": "image",

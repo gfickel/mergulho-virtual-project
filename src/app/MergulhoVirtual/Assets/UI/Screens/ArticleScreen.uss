@@ -353,6 +353,68 @@
     color: var(--md-sys-color-on-surface-variant);
 }
 
+/* ---- Placeholder for a photo that is not on the phone yet ----
+ * Fills whatever box it is put in — a figure's media well or the hero — so the page
+ * has the same geometry before and after the download, and the swap to the photo
+ * moves nothing but the caption and credit that arrive with it.
+ *
+ * The whole tile is the tap target (it starts the one download-everything action), so
+ * it carries the M3 state layer like every other tappable card here. The ink is the
+ * video poster's: a muted glyph, and the line in `primary` — the same pairing the
+ * "Assistir" control uses on the same `surface-container-high` well, which is what
+ * makes it read as something to press rather than as a broken image.
+ *
+ * The side padding is what makes a long line wrap inside the tile at 360dp instead of
+ * running to its edges ("Baixando… 34 MB de 120 MB" is the long one). */
+
+.mv-conteudo__placeholder {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    align-items: center;
+    justify-content: center;
+    padding-left: 24px;
+    padding-right: 24px;
+    background-color: var(--md-sys-color-surface-container-high);
+}
+
+/* In the hero the top third belongs to the status bar and the floating back button,
+ * so the glyph and the line are centred in what is left below them rather than in
+ * the whole 240dp. */
+.mv-conteudo__placeholder--hero {
+    padding-top: 72px;
+}
+
+.mv-conteudo__placeholder-icon {
+    font-size: 40px;
+    color: var(--md-sys-color-on-surface-variant);
+}
+
+.mv-conteudo__placeholder-label {
+    margin-top: 8px;
+    white-space: normal;
+    -unity-text-align: middle-center;
+    color: var(--md-sys-color-primary);
+}
+
+.mv-conteudo__placeholder .md-state-layer {
+    background-color: var(--md-sys-color-primary);
+}
+
+.mv-conteudo__placeholder:hover .md-state-layer {
+    opacity: var(--md-sys-state-hover-opacity);
+}
+
+.mv-conteudo__placeholder:focus .md-state-layer {
+    opacity: var(--md-sys-state-focus-opacity);
+}
+
+.mv-conteudo__placeholder:active .md-state-layer {
+    opacity: var(--md-sys-state-pressed-opacity);
+}
+
 /* ---- Cross-reference rows (species / beach) ---- */
 
 /* A card-shaped 48dp+ tap target. `min-height`, never `height`: the name and the label

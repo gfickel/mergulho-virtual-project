@@ -277,6 +277,65 @@ namespace MergulhoVirtual.UiShots
             //                         confirmation snackbar raised above the bar.
             new Subject("diag-submitted", ShotKind.Shell, "HomeScreen")
                 { Route = AppRoutes.Home, Diagnostics = DiagnosticsShot.Submitted },
+
+            // --- Conteúdo educativo: photos and videos downloaded after install ---
+            // NO FIGMA FRAME, like the rest of the feature — these are the design
+            // review of the download card and of the placeholders. They render the
+            // SAMPLE library in UiShotFixtures (the shipped corpus has no
+            // downloadable cover or inline photo, and a half-finished download
+            // cannot be posed on committed files); every other article subject above
+            // still renders the real articles.json as a fresh install sees it.
+            // `make ds-shots SHOT=midia` renders just these.
+            // After the diag block for that block's own reason: appended last, their
+            // strings cannot move a glyph in any PNG that existed before them.
+            //   conteudos-midia             the index, nothing downloaded: the card
+            //                               with its size and "Baixar", and a
+            //                               placeholder cover beside a bundled one.
+            //   conteudos-midia-baixando    the bar and "x de y".
+            //   conteudos-midia-sem-rede    the queue held by the connection.
+            //   conteudos-midia-incompleto  a download that was given up on.
+            //   conteudos-midia-completo    the quiet confirmation line, and the
+            //                               cover as a photo with its credit.
+            //   conteudo-midia              the reader: hero placeholder (with the
+            //                               back button still on it), an image
+            //                               placeholder with a caption+credit it is
+            //                               NOT showing, one with neither.
+            //   conteudo-midia-baixando     the same page mid-download: one photo
+            //                               has landed (caption and credit arrive
+            //                               with it), the hero and the other figure
+            //                               are placeholders in their busy state.
+            //   conteudo-midia-completo     every photo in.
+            new Subject("conteudos-midia", ShotKind.Screen, "ArticlesScreen")
+                { HeightDp = 1300, ArticleMedia = ArticleMediaShot.NotStarted },
+            new Subject("conteudos-midia-baixando", ShotKind.Screen, "ArticlesScreen")
+                { HeightDp = 1300, ArticleMedia = ArticleMediaShot.Downloading },
+            new Subject("conteudos-midia-sem-rede", ShotKind.Screen, "ArticlesScreen")
+                { HeightDp = 1300, ArticleMedia = ArticleMediaShot.WaitingForNetwork },
+            new Subject("conteudos-midia-incompleto", ShotKind.Screen, "ArticlesScreen")
+                { HeightDp = 1300, ArticleMedia = ArticleMediaShot.Incomplete },
+            new Subject("conteudos-midia-completo", ShotKind.Screen, "ArticlesScreen")
+                { HeightDp = 1300, ArticleMedia = ArticleMediaShot.Complete },
+            new Subject("conteudo-midia", ShotKind.Screen, "ArticleScreen")
+            {
+                HeightDp = 1700,
+                VmMethod = "Show",
+                VmArgs = new object[] { UiShotFixtures.MediaSampleArticleId },
+                ArticleMedia = ArticleMediaShot.NotStarted,
+            },
+            new Subject("conteudo-midia-baixando", ShotKind.Screen, "ArticleScreen")
+            {
+                HeightDp = 1700,
+                VmMethod = "Show",
+                VmArgs = new object[] { UiShotFixtures.MediaSampleArticleId },
+                ArticleMedia = ArticleMediaShot.Downloading,
+            },
+            new Subject("conteudo-midia-completo", ShotKind.Screen, "ArticleScreen")
+            {
+                HeightDp = 1700,
+                VmMethod = "Show",
+                VmArgs = new object[] { UiShotFixtures.MediaSampleArticleId },
+                ArticleMedia = ArticleMediaShot.Complete,
+            },
         };
 
         // --- Frame defaults (all overridable; see ReadOptions) ----------------
@@ -336,6 +395,7 @@ namespace MergulhoVirtual.UiShots
                         UiShotFixtures.Offline = subject.Offline;
                         UiShotFixtures.FreeWalk = subject.FreeWalk;
                         UiShotFixtures.Diagnostics = subject.Diagnostics;
+                        UiShotFixtures.ArticleMedia = subject.ArticleMedia;
 
                         switch (subject.Kind)
                         {
@@ -364,6 +424,7 @@ namespace MergulhoVirtual.UiShots
                         UiShotFixtures.Offline = false;
                         UiShotFixtures.FreeWalk = false;
                         UiShotFixtures.Diagnostics = DiagnosticsShot.Off;
+                        UiShotFixtures.ArticleMedia = ArticleMediaShot.Real;
                     }
                 }
             }
@@ -1075,6 +1136,12 @@ namespace MergulhoVirtual.UiShots
         /// problema" layer on, in the given state. Off (the default) adds nothing,
         /// which is what every other subject renders.</summary>
         public DiagnosticsShot Diagnostics;
+
+        /// <summary>Which state of the articles' downloadable media this subject
+        /// renders. <see cref="ArticleMediaShot.Real"/> (the default) is the shipped
+        /// library on a fresh install; anything else swaps in the sample library —
+        /// see <see cref="UiShotFixtures.ArticleMedia"/>.</summary>
+        public ArticleMediaShot ArticleMedia;
 
         public Subject(string id, ShotKind kind, string screenTypeName = null)
             {

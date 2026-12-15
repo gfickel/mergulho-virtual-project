@@ -60,6 +60,16 @@ public sealed class JobRecord
 
     public JobRecordState State { get; }
 
+    /// <summary>
+    /// The last failure was the network, not the server (see
+    /// <see cref="Job.LastFailureWasNetwork"/>). Together with
+    /// <see cref="NextAttemptAtUtc"/> this is how a view tells "parked until the
+    /// connection comes back" from "the server is erroring" — both are
+    /// <see cref="JobRecordState.Retrying"/>, and only the first is worth
+    /// describing to a user as a connection problem.
+    /// </summary>
+    public bool LastFailureWasNetwork { get; }
+
     readonly string payload;
 
     internal JobRecord(Job job, JobRecordState state)
@@ -70,6 +80,7 @@ public sealed class JobRecord
         CreatedAtUtc = job.CreatedAtUtc;
         NextAttemptAtUtc = job.NextAttemptAtUtc;
         LastError = job.LastError;
+        LastFailureWasNetwork = job.LastFailureWasNetwork;
         State = state;
         payload = job.SerializeData();
     }
@@ -93,6 +104,7 @@ public sealed class JobRecord
         job.CreatedAtUtc = CreatedAtUtc;
         job.NextAttemptAtUtc = NextAttemptAtUtc;
         job.LastError = LastError;
+        job.LastFailureWasNetwork = LastFailureWasNetwork;
         return job;
     }
 }

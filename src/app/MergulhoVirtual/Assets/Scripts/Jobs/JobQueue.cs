@@ -411,6 +411,81 @@ public class JobQueue : MonoBehaviour
     }
 
     /// <summary>
+    /// Deletes the permanently-failed jobs of type <typeparamref name="T"/> that
+    /// <paramref name="match"/> accepts, and returns how many went.
+    ///
+    /// <para>The by-type <see cref="PurgeFailed(string)"/> is too blunt for a type
+    /// more than one feature enqueues: <see cref="FileDownloadJob"/> is a general
+    /// tool, so "delete the failed downloads" has to mean "the ones I own" (see
+    /// <see cref="FileDownloadJob.Owner"/>). The predicate gets a detached copy
+    /// read off disk, never a live job.</para>
+    /// </summary>
+    public int PurgeFailed<T>(Predicate<T> match) where T : Job, new()
+    {
+        if (match == null) return 0;
+        EnsureInitialized();
+        if (!initialized) return 0;
+
+        string type = new T().Type;
+        int removed = 0;
+        string[] paths;
+        try { paths = Directory.GetFiles(failedDir, "*.json"); }
+        catch (Exception) { return 0; }
+
+        foreach (var path in paths)
+        {
+            try
+            {
+                var env = JsonUtility.FromJson<JobEnvelope>(File.ReadAllText(path));
+                if (env.type != type) continue;
+                var job = new T();
+                job.DeserializeData(env.data);
+                if (!match(job)) continue;
+                File.Delete(path);
+                removed++;
+            }
+            catch (Exception)
+            {
+                // Unreadable or locked: not ours to judge, leave it.
+            }
+        }
+        return removed;
+    }
+
+    /// <summary>
+    /// Withdraws the queued jobs of type <typeparamref name="T"/> that
+    /// <paramref name="match"/> accepts — removed from memory and from disk, with
+    /// no <see cref="JobCompleted"/> — and returns how many went.
+    ///
+    /// <para>For work that has stopped being wanted while it waited: a download
+    /// whose target the app no longer references after an update would otherwise
+    /// still run, spend the user's data, and leave a file nothing reads.</para>
+    ///
+    /// <para><b>Refuses (returns 0) while a job is executing.</b> There is no way
+    /// to tell from here whether the running job is one of the matches, and
+    /// pulling the instance the run loop holds out from under it would finish it
+    /// against a list it is no longer in — the same hazard
+    /// <see cref="LoadPendingFromDisk"/> refuses for. Call it from an app-start
+    /// owner, before the loop has run anything.</para>
+    /// </summary>
+    public int CancelPending<T>(Predicate<T> match) where T : Job
+    {
+        if (match == null) return 0;
+        EnsureInitialized();
+        if (!initialized || running) return 0;
+
+        int removed = 0;
+        for (int i = pending.Count - 1; i >= 0; i--)
+        {
+            if (!(pending[i] is T job) || !match(job)) continue;
+            pending.RemoveAt(i);
+            TryDeleteJobFile(pendingDir, job.Id);
+            removed++;
+        }
+        return removed;
+    }
+
+    /// <summary>
     /// Moves a permanently-failed job back into the pending queue so it is
     /// attempted again. Returns false when no failed job with that id is on disk,
     /// its type is not registered, or the queue is full.

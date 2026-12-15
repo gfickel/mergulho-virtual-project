@@ -277,6 +277,7 @@ public class UiWarmupTests
         public IReadOnlyList<ArticleSummary> All() => List;
         public Article Find(string id) => null;
         public bool IsAvailable => true;
+        public IReadOnlyList<ArticleMediaEntry> Media => Array.Empty<ArticleMediaEntry>();
     }
 
     /// <summary>A catalog whose list is null — what a failed load could hand back.</summary>

@@ -25,6 +25,27 @@ namespace MergulhoVirtual.UiShots
         Submitted,
     }
 
+    /// <summary>Which state of the articles' downloadable photos and videos a
+    /// shot subject wants; see <see cref="UiShotFixtures.ArticleMedia"/>.</summary>
+    public enum ArticleMediaShot
+    {
+        /// <summary>The REAL articles.json on a fresh install: whatever media it
+        /// lists, none of it downloaded. What every subject that does not ask for a
+        /// state renders — so with a library that lists no media, nothing is drawn.</summary>
+        Real,
+        /// <summary>The sample library, nothing downloaded, nothing queued.</summary>
+        NotStarted,
+        /// <summary>The sample library mid-download: one photo has landed, the
+        /// rest are still placeholders.</summary>
+        Downloading,
+        /// <summary>The same point, with the queue held by the connection.</summary>
+        WaitingForNetwork,
+        /// <summary>Every photo is in; the video was given up on.</summary>
+        Incomplete,
+        /// <summary>Everything is on the phone.</summary>
+        Complete,
+    }
+
     /// <summary>
     /// Deterministic stand-ins for every service the UI layer consumes, so a
     /// screenshot only changes when the UI changes. Nothing here touches GPS,
@@ -92,6 +113,19 @@ namespace MergulhoVirtual.UiShots
         /// </summary>
         public static DiagnosticsShot Diagnostics;
 
+        /// <summary>
+        /// The articles' downloadable media, per subject. <see cref="ArticleMediaShot.Real"/>
+        /// (the default) is the shipped library as a fresh install sees it; every
+        /// other value swaps BOTH the catalog and the media service for the sample
+        /// library below, in that state — the shipped corpus has no downloadable
+        /// cover or inline photo to draw a placeholder for, and a download in
+        /// progress cannot be posed on real files.
+        /// </summary>
+        public static ArticleMediaShot ArticleMedia;
+
+        /// <summary>The sample article the "conteudo-midia*" subjects open.</summary>
+        public const string MediaSampleArticleId = "exemplo-fotos-e-videos";
+
         /// <summary>What the sample report in the open-sheet shot says. Fixture
         /// only — two lines long so the multi-line field has something to wrap.</summary>
         public const string DiagnosticsSampleNote =
@@ -119,6 +153,7 @@ namespace MergulhoVirtual.UiShots
                 [typeof(ISpeciesModelViewer)] = new StandInModelViewer(),
                 [typeof(IVideoPlayback)] = new StandInVideoPlayback(),
                 [typeof(IArticleCatalog)] = new FileArticleCatalog(),
+                [typeof(IArticleMedia)] = new FlaggedArticleMedia(),
             };
 
         /// <summary>Beach photos really do come from Resources — they are committed assets, so still deterministic.</summary>
@@ -590,8 +625,25 @@ namespace MergulhoVirtual.UiShots
             readonly global::UiServiceAdapters.ArticleCatalogAdapter inner =
                 new global::UiServiceAdapters.ArticleCatalogAdapter();
 
+            static bool Sample => ArticleMedia != ArticleMediaShot.Real;
+
+            public IReadOnlyList<ArticleMediaEntry> Media
+            {
+                get
+                {
+                    if (Sample) return MediaSample.Entries;
+                    try { return inner.Media; }
+                    catch (Exception e)
+                    {
+                        Debug.LogWarning($"[ui-shots] articles.json unavailable ({e.Message}); no downloadable media.");
+                        return Array.Empty<ArticleMediaEntry>();
+                    }
+                }
+            }
+
             public IReadOnlyList<ArticleSummary> All()
             {
+                if (Sample) return MediaSample.Summaries;
                 try { return inner.All(); }
                 catch (Exception e)
                 {
@@ -602,6 +654,7 @@ namespace MergulhoVirtual.UiShots
 
             public Article Find(string id)
             {
+                if (Sample) return MediaSample.Find(id);
                 try { return inner.Find(id); }
                 catch (Exception e)
                 {
@@ -614,10 +667,254 @@ namespace MergulhoVirtual.UiShots
             {
                 get
                 {
+                    if (Sample) return true;
                     try { return inner.IsAvailable; }
                     catch { return false; }
                 }
             }
+        }
+
+        // ------------------------------------------------------------------
+        // Downloadable article media — the one place the article shots do NOT
+        // render the real file, and only for the subjects that ask.
+        //
+        // The shipped corpus has (at the time of writing) one downloadable video
+        // and no downloadable cover or inline photo, so none of the placeholder
+        // states the screens draw exists in it; and "a download is half-way" is not
+        // something a committed file can be posed into. So the media subjects swap
+        // in a three-article sample library whose text says what it is — it
+        // describes the shot, it does not pretend to be about the sea — and a
+        // media service frozen in the requested state.
+        //
+        // Every OTHER subject keeps the real file and a fresh-install service
+        // (ArticleMediaShot.Real): nothing downloaded, so the index shows the real
+        // "Baixar (…)" card for whatever the real library lists.
+        // ------------------------------------------------------------------
+        static class MediaSample
+        {
+            public const string Cover = "capa-exemplo.jpg";
+            public const string FigureA = "foto-exemplo-a.jpg";
+            public const string FigureB = "foto-exemplo-b.jpg";
+            public const string Clip = "video-exemplo.mp4";
+
+            const long Megabyte = 1024L * 1024L;
+
+            public static readonly IReadOnlyList<ArticleMediaEntry> Entries = new[]
+            {
+                Entry(Cover, ArticleMediaKind.Image, 1900L * 1024L),
+                Entry(FigureA, ArticleMediaKind.Image, 2400L * 1024L),
+                Entry(FigureB, ArticleMediaKind.Image, 1100L * 1024L),
+                Entry(Clip, ArticleMediaKind.Video, 118L * Megabyte),
+            };
+
+            /// <summary>The committed photo each sample image "decodes" to. Beach
+            /// photos, because they are in the repo and landscape.</summary>
+            public static readonly IReadOnlyDictionary<string, string> Photos =
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    [Cover] = "Beaches/praia_do_leao",
+                    [FigureA] = "Beaches/praia_do_sancho",
+                    [FigureB] = "Beaches/baia_dos_porcos",
+                };
+
+            static readonly Article[] Articles = Build();
+
+            public static readonly IReadOnlyList<ArticleSummary> Summaries = Summarise();
+
+            public static Article Find(string id)
+            {
+                foreach (var article in Articles)
+                    if (article.Id == id) return article;
+                return null;
+            }
+
+            static ArticleMediaEntry Entry(string id, ArticleMediaKind kind, long bytes) =>
+                new ArticleMediaEntry
+                {
+                    Id = id,
+                    Kind = kind,
+                    Url = "https://storage.googleapis.com/conteudos-educacionais/exemplo/" + id,
+                    Sha256 = new string('0', 64),
+                    Bytes = bytes,
+                    Extension = Path.GetExtension(id),
+                };
+
+            static ArticleSummary[] Summarise()
+            {
+                var rows = new ArticleSummary[Articles.Length];
+                for (int i = 0; i < Articles.Length; i++) rows[i] = Articles[i].ToSummary();
+                return rows;
+            }
+
+            static Article[] Build()
+            {
+                var downloadable = Article.With(
+                    new ArticleSummary
+                    {
+                        Id = MediaSampleArticleId,
+                        Title = "Fotos e vídeos baixados depois",
+                        Summary = "Artigo de exemplo das capturas: a capa, duas fotos e um vídeo que não vêm no aplicativo.",
+                        Category = "Exemplo",
+                        HeroMedia = Cover,
+                        HeroCredit = "Foto: Autor de exemplo / CC BY-SA 4.0 (acervo de exemplo)",
+                        Order = 1,
+                        WordCount = 420,
+                    },
+                    new[]
+                    {
+                        Paragraph("Este artigo existe apenas nas capturas de tela. O texto vem junto com o " +
+                                  "aplicativo; a capa, as fotos e o vídeo abaixo são baixados depois, quando " +
+                                  "a pessoa pede."),
+                        new ArticleBlock
+                        {
+                            Kind = ArticleBlockKind.Image,
+                            Media = FigureA,
+                            Caption = "Legenda de exemplo, que só aparece junto com a foto.",
+                            Credit = "Foto: Autor de exemplo / CC BY 4.0 (acervo de exemplo)",
+                        },
+                        Paragraph("Enquanto a foto não está no telefone, o lugar dela é ocupado por um " +
+                                  "marcador que explica o que o toque faz e quanto será baixado."),
+                        // No caption and no credit: the placeholder and the photo
+                        // must look right with nothing under them, too.
+                        new ArticleBlock { Kind = ArticleBlockKind.Image, Media = FigureB },
+                        new ArticleBlock { Kind = ArticleBlockKind.Heading, Level = 2, Text = "Vídeo" },
+                        Paragraph("O vídeo toca pela internet enquanto não foi baixado, e do arquivo " +
+                                  "local depois."),
+                        new ArticleBlock
+                        {
+                            Kind = ArticleBlockKind.Video,
+                            Url = "https://storage.googleapis.com/conteudos-educacionais/exemplo/" + Clip,
+                            Title = "Vídeo de exemplo",
+                            Media = Clip,
+                        },
+                    });
+
+                var bundled = Article.With(
+                    new ArticleSummary
+                    {
+                        Id = "exemplo-capa-embutida",
+                        Title = "Capa que vem no aplicativo",
+                        Summary = "Para comparar: esta capa é um arquivo do aplicativo e aparece sempre.",
+                        Category = "Exemplo",
+                        HeroImage = "Beaches/praia_do_sancho",
+                        Order = 2,
+                        WordCount = 180,
+                    },
+                    new[] { Paragraph("Texto de exemplo.") });
+
+                var plain = Article.With(
+                    new ArticleSummary
+                    {
+                        Id = "exemplo-sem-capa",
+                        Title = "Artigo sem capa",
+                        Summary = "Para comparar: um cartão só de texto.",
+                        Category = "Exemplo",
+                        Order = 3,
+                        WordCount = 90,
+                    },
+                    new[] { Paragraph("Texto de exemplo.") });
+
+                return new[] { downloadable, bundled, plain };
+            }
+
+            static ArticleBlock Paragraph(string text) =>
+                new ArticleBlock { Kind = ArticleBlockKind.Paragraph, Text = text };
+        }
+
+        /// <summary>
+        /// <see cref="IArticleMedia"/> frozen in the state <see cref="ArticleMedia"/>
+        /// names. Nothing downloads, nothing is ever raised, and a "decoded" photo is
+        /// a committed beach picture — the point is the layout around it.
+        /// </summary>
+        sealed class FlaggedArticleMedia : IArticleMedia
+        {
+            const long Megabyte = 1024L * 1024L;
+
+            static ArticleMediaShot Shot => ArticleMedia;
+
+            static IReadOnlyList<ArticleMediaEntry> Entries =>
+                ((IArticleCatalog)Services[typeof(IArticleCatalog)]).Media;
+
+#pragma warning disable 67 // Never raised: the fixture is frozen by design.
+            public event Action Changed;
+#pragma warning restore 67
+
+            public ArticleMediaStatus Status
+            {
+                get
+                {
+                    var entries = Entries;
+                    if (entries.Count == 0)
+                        return new ArticleMediaStatus(ArticleMediaState.NothingToDownload, 0, 0, 0, 0);
+
+                    long total = 0;
+                    long done = 0;
+                    int remaining = 0;
+                    foreach (var entry in entries)
+                    {
+                        total += entry.Bytes;
+                        if (IsAvailable(entry.Id)) done += entry.Bytes;
+                        else remaining++;
+                    }
+
+                    switch (Shot)
+                    {
+                        case ArticleMediaShot.Downloading:
+                        case ArticleMediaShot.WaitingForNetwork:
+                            // Part of the video is in: the figure a progress line
+                            // actually shows is not a sum of whole files.
+                            done += 32L * Megabyte;
+                            return new ArticleMediaStatus(
+                                Shot == ArticleMediaShot.Downloading
+                                    ? ArticleMediaState.Downloading
+                                    : ArticleMediaState.WaitingForNetwork,
+                                entries.Count, remaining, total, done);
+                        case ArticleMediaShot.Incomplete:
+                            return new ArticleMediaStatus(
+                                ArticleMediaState.Incomplete, entries.Count, remaining, total, done);
+                        case ArticleMediaShot.Complete:
+                            return new ArticleMediaStatus(
+                                ArticleMediaState.Complete, entries.Count, 0, total, total);
+                        default:
+                            return new ArticleMediaStatus(
+                                ArticleMediaState.NotStarted, entries.Count, remaining, total, done);
+                    }
+                }
+            }
+
+            public bool IsAvailable(string mediaId)
+            {
+                switch (Shot)
+                {
+                    case ArticleMediaShot.Complete:
+                        return true;
+                    case ArticleMediaShot.Incomplete:
+                        return mediaId != MediaSample.Clip;
+                    case ArticleMediaShot.Downloading:
+                    case ArticleMediaShot.WaitingForNetwork:
+                        return mediaId == MediaSample.FigureA;
+                    default:
+                        return false;
+                }
+            }
+
+            /// <summary>Always the stream: there is no file, and the video stand-in
+            /// does not care which URL it is handed.</summary>
+            public string LocalPath(string mediaId) => null;
+
+            public Texture2D Image(string mediaId)
+            {
+                if (string.IsNullOrEmpty(mediaId) || !IsAvailable(mediaId)) return null;
+                if (!MediaSample.Photos.TryGetValue(mediaId, out var resource)) return null;
+                var sprite = Resources.Load<Sprite>(resource);
+                return sprite != null ? sprite.texture : null;
+            }
+
+            public void DownloadAll() { }
+            public void Refresh() { }
+
+            /// <summary>The "decoded" photos are project assets — nothing to destroy.</summary>
+            public void ReleaseImages() { }
         }
 
         /// <summary>First run: the Início welcome card is showing (Tela 6).</summary>

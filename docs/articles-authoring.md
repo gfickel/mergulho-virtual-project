@@ -9,26 +9,41 @@ the repo, parsed at build time. The rendering answer (native UI Toolkit screens 
 JSON) and the transport answer (bundled in `Resources`) are §13's recommendation, and neither is
 affected if the front door is later replaced.
 
+One part of the transport answer is split in two: **article text is always bundled in the APK, but
+photos and videos may be downloaded after install** from a public bucket. The build half of that —
+the folder, the lock file, what lands in `articles.json`, the publish and verify targets — is
+[Downloadable media](#downloadable-media) below.
+
 ## The pipeline
 
 ```
 content/articles/*.md          ← the maintainer edits these (one file per article)
-content/articles/images/*.jpg  ← optional: photos the article brings with it
+content/articles/images/*.jpg  ← optional: photos BUNDLED in the APK
+content/articles/media/*       ← optional: photos + videos DOWNLOADED after install (git-ignored)
+content/articles/media.json    ← the committed lock for media/: id, bucket object, sha256, bytes
         │
-        │  make articles   →  tools/build_articles.py   (Python 3, stdlib only, no venv)
+        │  make articles   →  tools/build_articles.py   (Python 3, stdlib only, no venv, OFFLINE)
         │                     • parses the constrained Markdown subset
-        │                     • validates every reference (species, beach, image, URL)
+        │                     • validates every reference (species, beach, image, media, URL)
         │                     • neutralises author `<`, then inserts only <b> <i> <u> <a href>
         │                     • installs staged photos + a Sprite .meta
+        │                     • hashes the files present in media/ into media.json
         ▼
 src/app/MergulhoVirtual/Assets/Resources/articles.json   ← GENERATED, never hand-edited
-src/app/MergulhoVirtual/Assets/Resources/Articles/*.jpg  ← installed photos
+src/app/MergulhoVirtual/Assets/Resources/Articles/*.jpg  ← installed (bundled) photos
         │
         │  Resources.Load  +  JsonUtility
         ▼
 ArticleLibrary  →  ArticleCatalogAdapter (IArticleCatalog)  →  ArticlesViewModel / ArticleViewModel
         ▼
 ArticlesScreen (index)  ·  ArticleScreen (one article)
+
+                    — and, separately, over the network —
+
+content/articles/media/*  ──  make articles-publish  ──▶  gs://conteudos-educacionais/<object>
+                              (tools/articles_media.py: gcloud storage cp, never overwrites)
+articles.json media[]     ──  make articles-media-check ─▶ HTTP HEAD on mediaBaseUrl + object
+                              (200 + Content-Length == bytes; the pre-release gate)
 ```
 
 **No Markdown parser ships in the APK.** The build step *is* the renderer; the app only ever reads
@@ -40,9 +55,10 @@ rather than on a phone at a beach.**
 ## Block schema
 
 `articles.json` is a top-level **object** (`JsonUtility` cannot read a top-level array) with
-`schemaVersion`, a `_generated` banner and `articles[]`. Each article carries `id`, `title`,
-`summary`, `category`, `order`, `wordCount`, `blocks[]`, plus `heroImage` / `heroCredit` / `updated`
-when present. Every block is a **flat struct with a string discriminator** — the `JobEnvelope`
+`schemaVersion`, a `_generated` banner, `mediaBaseUrl`, `media[]` (the downloadable files — see
+[Downloadable media](#downloadable-media)) and `articles[]`. Each article carries `id`, `title`,
+`summary`, `category`, `order`, `wordCount`, `blocks[]`, plus `heroImage` **or** `heroMedia`,
+`heroCredit` and `updated` when present. Every block is a **flat struct with a string discriminator** — the `JobEnvelope`
 pattern — because `JsonUtility` cannot do polymorphism. Unused fields are omitted and land as C#
 defaults.
 
@@ -54,14 +70,22 @@ defaults.
 | `1. item` runs | `{"type":"numberedList","items":["…"]}` |
 | `> [!info\|warning\|success\|error] Texto` | `{"type":"callout","text":"…","tone":"info"}` |
 | `> Texto` (+ `> — Autor`) | `{"type":"quote","text":"…","attribution":"…"}` |
-| `![Legenda](Pasta/arquivo "Crédito")` | `{"type":"image","src":"…","caption":"…","credit":"…"}` |
-| `@video[Título](https://…)` | `{"type":"video","url":"…","title":"…"}` |
+| `![Legenda](Pasta/arquivo "Crédito")` | `{"type":"image","src":"…","caption":"…","credit":"…"}` — bundled |
+| `![Legenda](media/foto.jpg "Crédito")` | `{"type":"image","caption":"…","credit":"…","media":"foto.jpg"}` — downloadable, **no `src`** |
+| `@video[Título](https://…)` | `{"type":"video","url":"…","title":"…"}` — stream-only |
+| `@video[Título](media/clip.mp4)` | `{"type":"video","url":"<mediaBaseUrl + object>","title":"…","media":"clip.mp4"}` — downloadable; `url` still streams |
 | `@especie[tiger_shark]` | `{"type":"speciesRef","key":"tiger_shark"}` |
 | `@praia[Sueste Beach]` | `{"type":"beachRef","name":"Sueste Beach"}` |
 
 The complete field union, and nothing else: `type`, `level`, `text`, `items`, `tone`,
-`attribution`, `src`, `caption`, `credit`, `url`, `title`, `key`, `name`. Fields are emitted in
-that order so the file is byte-stable across runs.
+`attribution`, `src`, `caption`, `credit`, `url`, `title`, `key`, `name`, `media`. Fields are
+emitted in that order so the file is byte-stable across runs. `media` is **last on purpose**: a
+block that uses no downloadable file serialises exactly as it did before the field existed
+(`--self-test` pins that against a golden string).
+
+Front matter `hero:` follows the same split: a Resources path (`hero: Animals/tiger_shark`) is
+emitted as `heroImage`; `hero: media/capa.jpg` is emitted as **`heroMedia`** (the media id) and
+`heroImage` is then omitted. `heroCredit` is unaffected.
 
 ### Escaping — the load-bearing part
 
@@ -112,6 +136,12 @@ all gone (`make articles` refuses to write, exactly like `make articles-check`).
 | a heading deeper than `###` | there is no block for level 4+ |
 | unknown `@directive[…]`, or one not alone on its line | a typo'd directive would otherwise be emitted as literal prose |
 | `image`/`hero` `src` that resolves to no file | `Resources.Load` returns null silently on device — the classic "blank card, no error" failure |
+| a `media/<name>` reference with no `media.json` entry and no file in `media/` | there would be nothing to download — the same blank card, one network round-trip later |
+| a `media/` reference of the wrong kind (an `.mp4` in `![]()` or `hero:`, a photo in `@video`) | the app would hand a video to the image decoder, or the reverse |
+| a photo in `media/` that is not really a JPEG or PNG (magic bytes, not the extension), or whose content disagrees with its extension | the app's image decoder reads those two formats and nothing else; a renamed WebP/HEIC uploads fine and then never displays |
+| a photo in `media/` over **2048 px** on its long edge | it is decoded at full size on a phone; resize it and rebuild |
+| a file in `media/` with another extension, or a name that is not lowercase `a-z 0-9 . _ -` | the file name is the media id, a URL segment and a file name on the device |
+| a malformed `media.json` (bad JSON, unknown/missing field, duplicate id, non-URL-safe `object`) | it is the only record of where the published bytes live — never silently discarded |
 | `@especie[key]` with no `Animals/<key>.asset` | `SpeciesCatalogAdapter` logs nothing for a key it does not have; the card just never appears |
 | `@praia[name]` not an exact `places.json` `name` | **`name`, not `displayName`** — the resolver, the spawner and the backend all key on `name`, and several differ (`Sueste Beach` vs `Baía do Sueste`) |
 | a `@video` or inline-link URL that is not `https://` | keeps `javascript:` and friends out of `<a href>`, and cleartext HTTP off Android |
@@ -121,7 +151,13 @@ all gone (`make articles` refuses to write, exactly like `make articles-check`).
 | an unknown callout tone | only `info`, `warning`, `success`, `error` have a style |
 
 Warnings (build still succeeds): an article with no body blocks, a paragraph over 1200 characters,
-an `updated` that is not `YYYY-MM-DD`, an `id` that differs from the file name.
+an `updated` that is not `YYYY-MM-DD`, an `id` that differs from the file name, a downloadable
+photo over 1.5 MB, a `media.json` entry no article references (kept in the lock, **not** emitted
+into `articles.json`), an `.mp4` that does not start with an MP4 `ftyp` box.
+
+`make articles-check` has two more ways to fail on a tree whose sources are valid, both meaning
+"you forgot to run `make articles`": `articles.json` does not match the sources, or `media.json`
+does not match the files in `media/`. It writes nothing and never touches the network.
 
 ## Installing an article's own photos
 
@@ -141,6 +177,107 @@ Caveats, all deliberate:
 - The four placeholder articles deliberately do **not** use this path — they reuse photos already
   imported under `Beaches/` and `Animals/`, so the mechanism is exercised by its own test rather
   than by committed binaries.
+
+## Downloadable media
+
+Photos and videos that the app downloads **after** install, so the APK does not carry them. Text is
+never downloaded: an article always opens, and its downloadable figures fill in when their files
+arrive. There is **no remote manifest** — the build records every downloadable file's size and
+SHA-256 inside `articles.json`, and the app fetches each file from a public bucket and verifies it.
+
+### Three places, three jobs
+
+| Where | What | In git? |
+|---|---|---|
+| `content/articles/media/` | the binaries: `.jpg` / `.jpeg` / `.png` photos, `.mp4` videos | **no** — git-ignored (the plan is ~100 items / ~10 GB) |
+| `content/articles/media.json` | the **lock**: one entry per file — `id` (the file name), `kind` (`image` \| `video`), `object` (path inside the bucket), `sha256`, `bytes` | yes |
+| `gs://conteudos-educacionais/` | the home of the bytes; public at `https://storage.googleapis.com/conteudos-educacionais/` | — |
+
+### What `make articles` does with them
+
+For every file **present** in `media/` it hashes the bytes and adds or updates the lock entry:
+
+- **New file** → `object` is `articles/<first 16 hex of sha256>/<file name>`. The path is
+  content-addressed, so a *replaced* file gets a new URL and the old object stays valid for every
+  APK already installed that points at it.
+- **Same SHA-256 as the lock entry** → the entry's `object` is kept untouched, whatever it says
+  (the *sticky* rule). That is how an entry can point at an object that already lives elsewhere in
+  the bucket: build once, edit `object` by hand, and it survives every rebuild. The first video
+  does exactly this (`tubarao-limao.mp4` → `videos/reelsvideo.io_1780764982422.mp4`).
+- **Different SHA-256** → `object` is recomputed to a fresh content-addressed path.
+
+An entry whose file is **absent** is trusted exactly as written, so a clone without the binaries
+(CI, another developer) builds the same `articles.json` byte for byte. Nothing removes an entry
+automatically: to retire one, delete it from `media.json` (and delete the file). The lock is sorted
+by id with a fixed field order, and — like `articles.json` — is not written while any error stands
+and not rewritten when nothing changed.
+
+`object` is the only field meant to be edited by hand. It must be a bucket path of URL-safe
+characters with no leading slash; the build rejects anything else.
+
+### What lands in `articles.json`
+
+```json
+"mediaBaseUrl": "https://storage.googleapis.com/conteudos-educacionais/",
+"media": [
+  {"id": "tubarao-limao.mp4", "kind": "video",
+   "object": "videos/reelsvideo.io_1780764982422.mp4",
+   "sha256": "<64 lowercase hex>", "bytes": 2921398}
+]
+```
+
+- **Download URL = `mediaBaseUrl` + `object`.** `mediaBaseUrl` always ends with `/`.
+- `media[]` holds **only the entries some article references**, sorted by `id`; it is `[]` when
+  there are none. The lock may hold more.
+- An article refers to a file by **id**: `heroMedia` on the article, `media` on an image or video
+  block. A downloadable video block also carries the full `url`, so it can stream before (or
+  without) the download.
+- `schemaVersion` stays `1`: the change is purely additive, and an older reader ignores keys it
+  does not know.
+
+**Moving the files to another host** (another bucket, Cloudflare R2) is one constant:
+`MEDIA_BASE_URL` in `tools/build_articles.py`. Copy the objects keeping their paths, edit it,
+`make articles`, `make articles-media-check`. Only `make articles-publish` is GCS-specific (it
+derives the `gs://` destination from that same constant and refuses a non-GCS URL rather than
+guessing).
+
+### Publishing
+
+```
+make articles                 # offline: hash, update media.json, rebuild articles.json
+make articles-publish         # network: upload what the bucket lacks, then verify
+make articles-media-check     # network, read-only: the verification alone
+```
+
+- **`make articles-publish`** (`tools/articles_media.py publish`) uploads every lock entry whose
+  file is on this machine and whose object is not in the bucket yet, with
+  `gcloud storage cp --no-clobber` and `Cache-Control: public, max-age=31536000, immutable`
+  (names are content-addressed, so the bytes behind a URL never change). It then verifies **every
+  entry an article references**. It never overwrites and never deletes. It refuses to start —
+  nothing uploaded — if a file in `media/` has no lock entry or no longer matches it (run
+  `make articles` first), if `articles.json` and `media.json` disagree, or if an object of a
+  *different size* already sits at an entry's path. `make articles-publish DRY_RUN=1` prints the
+  plan and the exact `gcloud` commands and uploads nothing. Needs an authenticated `gcloud`.
+- **`make articles-media-check`** (`tools/articles_media.py check`) is the **pre-release gate**:
+  one HTTP `HEAD` per `media[]` entry of `articles.json` — i.e. exactly what the APK carries — and
+  each must answer `200` with a `Content-Length` equal to `bytes`. No `gcloud`, no credentials, no
+  writes. Non-zero exit and a list of offenders otherwise. Run it before building a release APK: a
+  missing object is, on the phone, a download that fails forever.
+
+`python3 tools/articles_media.py --self-test` exercises the planning, the upload command and the
+verification against fake HTTP responses and a fake `gcloud` — no network.
+
+### Rules of thumb
+
+- **Commit `media.json` with the `.md` and `articles.json`. Never commit a binary** (the folder is
+  git-ignored precisely so that cannot happen by accident).
+- **Never delete or overwrite an object in the bucket.** An installed APK has its URL, size and
+  hash baked in. Replace a file by dropping the new bytes under the same name and rebuilding — it
+  gets a new object.
+- A photo that must be visible with no connection at all belongs in `images/` (bundled), not here.
+- Hashing reads every file in `media/` on each `make articles` / `make articles-check`. That is
+  instant today and will be tens of seconds at ~10 GB; a machine that only edits text can simply
+  not have the binaries.
 
 ## Later: Google Docs
 
@@ -162,6 +299,8 @@ content reaching a phone where nobody can debug it.
 ## See also
 
 - [content/articles/README.md](../content/articles/README.md) — the short how-to for authors.
+- [content/articles/media/README.md](../content/articles/media/README.md) — the downloadable-media
+  folder's own note.
 - [educational-content-options.md](educational-content-options.md) §2, §6.1, §7Ⓐ, §13.
 - `docs/beaches-content-todo.md` — the sibling content backlog, and the evidence behind this
   project's standing rule that **a blank beats an invention**.

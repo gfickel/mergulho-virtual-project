@@ -488,6 +488,186 @@ namespace MergulhoVirtual.UI.Tests
             Assert.That(ArticleFormatter.VideoProgress(200d, 100d), Is.EqualTo(1f), "clamped");
         }
 
+        // ---- Downloadable media -------------------------------------------
+
+        const long Kb = 1024L;
+        const long Mb = 1024L * 1024L;
+        const long Gb = 1024L * 1024L * 1024L;
+
+        static ArticleMediaStatus Status(ArticleMediaState state, long doneBytes, long totalBytes,
+            int total = 4, int remaining = 2) =>
+            new ArticleMediaStatus(state, total, remaining, totalBytes, doneBytes);
+
+        [Test]
+        public void FileSizeReadsTheWayAPersonSaysIt()
+        {
+            Assert.That(ArticleFormatter.FileSize(120 * Mb), Is.EqualTo("120 MB"));
+            Assert.That(ArticleFormatter.FileSize(2921398), Is.EqualTo("2,8 MB"),
+                "the seeded clip: a pt-BR decimal COMMA, and one decimal under 10");
+            Assert.That(ArticleFormatter.FileSize(850 * Kb), Is.EqualTo("850 KB"));
+            Assert.That(ArticleFormatter.FileSize(Gb + Gb / 5), Is.EqualTo("1,2 GB"));
+        }
+
+        [Test]
+        public void FileSizeNeverPrintsAUselessDecimal()
+        {
+            Assert.That(ArticleFormatter.FileSize(3 * Mb), Is.EqualTo("3 MB"), "not \"3,0 MB\"");
+            Assert.That(ArticleFormatter.FileSize(10 * Mb + Mb / 2), Is.EqualTo("11 MB"),
+                "whole megabytes from 10 up: \"10,5 MB\" carries nothing a reader acts on");
+            Assert.That(ArticleFormatter.FileSize(9 * Mb + Mb * 96 / 100), Is.EqualTo("10 MB"),
+                "9,96 rounds into the whole-number range rather than printing \"10,0\"");
+            Assert.That(ArticleFormatter.FileSize(Mb), Is.EqualTo("1 MB"));
+            Assert.That(ArticleFormatter.FileSize(2 * Gb), Is.EqualTo("2 GB"));
+        }
+
+        [Test]
+        public void FileSizeCarriesIntoTheNextUnitInsteadOfPrinting1024()
+        {
+            Assert.That(ArticleFormatter.FileSize(Mb - 1), Is.EqualTo("1 MB"), "not \"1024 KB\"");
+            Assert.That(ArticleFormatter.FileSize(Gb - 1), Is.EqualTo("1 GB"), "not \"1024 MB\"");
+        }
+
+        [Test]
+        public void FileSizeOfNothingIsZeroNotGarbage()
+        {
+            Assert.That(ArticleFormatter.FileSize(0), Is.EqualTo("0 KB"));
+            Assert.That(ArticleFormatter.FileSize(-5), Is.EqualTo("0 KB"));
+            Assert.That(ArticleFormatter.FileSize(1023), Is.EqualTo("0 KB"));
+            Assert.That(ArticleFormatter.FileSize(Kb), Is.EqualTo("1 KB"));
+        }
+
+        [Test]
+        public void DownloadProgressIsDoneOfTotal()
+        {
+            Assert.That(ArticleFormatter.DownloadProgress(34 * Mb, 120 * Mb), Is.EqualTo("34 MB de 120 MB"));
+            Assert.That(ArticleFormatter.DownloadProgress(0, 2921398), Is.EqualTo("0 KB de 2,8 MB"));
+        }
+
+        [Test]
+        public void TheDownloadCardHasAHeadlinePerState_AndNoneWhenThereIsNothingToDownload()
+        {
+            Assert.That(ArticleFormatter.DownloadTitle(ArticleMediaState.NothingToDownload), Is.Null,
+                "the card is not drawn at all");
+            Assert.That(ArticleFormatter.DownloadTitle(ArticleMediaState.NotStarted), Is.EqualTo("Fotos e vídeos"));
+            Assert.That(ArticleFormatter.DownloadTitle(ArticleMediaState.Downloading),
+                Is.EqualTo("Baixando fotos e vídeos"));
+            Assert.That(ArticleFormatter.DownloadTitle(ArticleMediaState.WaitingForNetwork),
+                Is.EqualTo("Aguardando conexão"));
+            Assert.That(ArticleFormatter.DownloadTitle(ArticleMediaState.Incomplete),
+                Is.EqualTo("Download incompleto"));
+            Assert.That(ArticleFormatter.DownloadTitle(ArticleMediaState.Complete),
+                Is.EqualTo("Fotos e vídeos baixados"));
+        }
+
+        [Test]
+        public void TheDownloadCardBodySaysWhatTheStateNeedsSaid()
+        {
+            Assert.That(ArticleFormatter.DownloadBody(Status(ArticleMediaState.NotStarted, 0, 120 * Mb)),
+                Is.EqualTo("Baixe para ver as fotos e assistir aos vídeos mesmo sem internet."));
+            Assert.That(ArticleFormatter.DownloadBody(Status(ArticleMediaState.WaitingForNetwork, 34 * Mb, 120 * Mb)),
+                Is.EqualTo("O download continua sozinho quando a internet voltar."));
+            Assert.That(ArticleFormatter.DownloadBody(Status(ArticleMediaState.Incomplete, 108 * Mb, 120 * Mb)),
+                Is.EqualTo("Alguns arquivos não foram baixados. Faltam 12 MB."));
+
+            Assert.That(ArticleFormatter.DownloadBody(Status(ArticleMediaState.Downloading, 34 * Mb, 120 * Mb)),
+                Is.Null, "the progress line says it all");
+            Assert.That(ArticleFormatter.DownloadBody(Status(ArticleMediaState.Complete, 120 * Mb, 120 * Mb)), Is.Null);
+            Assert.That(ArticleFormatter.DownloadBody(default), Is.Null);
+        }
+
+        /// <summary>
+        /// The button exists only where a tap does something. While a download is
+        /// queued — running or held by the connection — it resumes by itself, and a
+        /// button that changes nothing is a lie the user pays for with a tap.
+        /// </summary>
+        [Test]
+        public void TheDownloadButtonAppearsOnlyWhenATapDoesSomething()
+        {
+            Assert.That(ArticleFormatter.DownloadActionLabel(Status(ArticleMediaState.NotStarted, 0, 120 * Mb)),
+                Is.EqualTo("Baixar (120 MB)"), "the size is in the label: one tap fetches all of it");
+            Assert.That(ArticleFormatter.DownloadActionLabel(Status(ArticleMediaState.Incomplete, 108 * Mb, 120 * Mb)),
+                Is.EqualTo("Tentar de novo"));
+            Assert.That(ArticleFormatter.DownloadActionLabel(Status(ArticleMediaState.Incomplete, 0, Mb)),
+                Is.EqualTo(SpeciesMediaFormatter.RetryLabel), "one spelling of retry across the media controls");
+
+            Assert.That(ArticleFormatter.DownloadActionLabel(Status(ArticleMediaState.Downloading, 34 * Mb, 120 * Mb)), Is.Null);
+            Assert.That(ArticleFormatter.DownloadActionLabel(Status(ArticleMediaState.WaitingForNetwork, 34 * Mb, 120 * Mb)), Is.Null);
+            Assert.That(ArticleFormatter.DownloadActionLabel(Status(ArticleMediaState.Complete, 120 * Mb, 120 * Mb)), Is.Null);
+            Assert.That(ArticleFormatter.DownloadActionLabel(default), Is.Null);
+        }
+
+        [Test]
+        public void TheDownloadButtonQuotesWhatIsStillMissing_NotTheWholeLibrary()
+        {
+            // An update added one photo to a library that was already downloaded.
+            var status = Status(ArticleMediaState.NotStarted, 120 * Mb, 120 * Mb + 2921398, total: 5, remaining: 1);
+
+            Assert.That(ArticleFormatter.DownloadActionLabel(status), Is.EqualTo("Baixar (2,8 MB)"));
+        }
+
+        [Test]
+        public void TheProgressLineExistsOnlyWhileADownloadIsQueued()
+        {
+            Assert.That(ArticleFormatter.DownloadProgressText(Status(ArticleMediaState.Downloading, 34 * Mb, 120 * Mb)),
+                Is.EqualTo("34 MB de 120 MB"));
+            Assert.That(ArticleFormatter.DownloadProgressText(Status(ArticleMediaState.WaitingForNetwork, 34 * Mb, 120 * Mb)),
+                Is.EqualTo("34 MB de 120 MB"), "held, not lost: what is already here still counts");
+
+            Assert.That(ArticleFormatter.DownloadProgressText(Status(ArticleMediaState.NotStarted, 0, 120 * Mb)), Is.Null);
+            Assert.That(ArticleFormatter.DownloadProgressText(Status(ArticleMediaState.Incomplete, 108 * Mb, 120 * Mb)), Is.Null);
+            Assert.That(ArticleFormatter.DownloadProgressText(Status(ArticleMediaState.Complete, 120 * Mb, 120 * Mb)), Is.Null);
+        }
+
+        [Test]
+        public void TheDownloadGlyphsAreAllInTheSubsetFont()
+        {
+            // Names from tools/design_system/material_symbols_icons.txt — a name that
+            // is not in it renders as its own letters.
+            Assert.That(ArticleFormatter.DownloadIcon(ArticleMediaState.NotStarted), Is.EqualTo("download"));
+            Assert.That(ArticleFormatter.DownloadIcon(ArticleMediaState.Downloading), Is.EqualTo("download"));
+            Assert.That(ArticleFormatter.DownloadIcon(ArticleMediaState.WaitingForNetwork), Is.EqualTo("wifi_off"));
+            Assert.That(ArticleFormatter.DownloadIcon(ArticleMediaState.Incomplete), Is.EqualTo("error"));
+            Assert.That(ArticleFormatter.DownloadIcon(ArticleMediaState.Complete), Is.EqualTo("check_circle"));
+
+            Assert.That(ArticleFormatter.MediaPlaceholderIcon(ArticleMediaState.NotStarted), Is.EqualTo("image"));
+            Assert.That(ArticleFormatter.MediaPlaceholderIcon(ArticleMediaState.Incomplete), Is.EqualTo("image"));
+            Assert.That(ArticleFormatter.MediaPlaceholderIcon(ArticleMediaState.Downloading), Is.EqualTo("download"));
+            Assert.That(ArticleFormatter.MediaPlaceholderIcon(ArticleMediaState.WaitingForNetwork), Is.EqualTo("wifi_off"));
+        }
+
+        [Test]
+        public void APlaceholderSaysWhatATapDoesAndWhatItCosts()
+        {
+            Assert.That(ArticleFormatter.MediaPlaceholderLabel(Status(ArticleMediaState.NotStarted, 0, 120 * Mb)),
+                Is.EqualTo("Toque para baixar (120 MB)"),
+                "the tap downloads EVERYTHING, so the tile quotes everything");
+            Assert.That(ArticleFormatter.MediaPlaceholderLabel(Status(ArticleMediaState.Incomplete, 108 * Mb, 120 * Mb)),
+                Is.EqualTo("Toque para baixar (12 MB)"), "after a failure the tap is the retry");
+            Assert.That(ArticleFormatter.MediaPlaceholderLabel(Status(ArticleMediaState.Downloading, 34 * Mb, 120 * Mb)),
+                Is.EqualTo("Baixando… 34 MB de 120 MB"));
+            Assert.That(ArticleFormatter.MediaPlaceholderLabel(Status(ArticleMediaState.WaitingForNetwork, 34 * Mb, 120 * Mb)),
+                Is.EqualTo("Aguardando conexão"));
+
+            Assert.That(ArticleFormatter.MediaPlaceholderLabel(Status(ArticleMediaState.Complete, 120 * Mb, 120 * Mb)),
+                Is.Null, "nothing is missing, so no placeholder exists to label");
+            Assert.That(ArticleFormatter.MediaPlaceholderLabel(default), Is.Null);
+        }
+
+        [Test]
+        public void AStatusClampsItsOwnNumbers()
+        {
+            var status = new ArticleMediaStatus(ArticleMediaState.Downloading, 4, 9, 100, 250);
+
+            Assert.That(status.DownloadedBytes, Is.EqualTo(100), "never more than the total");
+            Assert.That(status.RemainingBytes, Is.EqualTo(0));
+            Assert.That(status.RemainingCount, Is.EqualTo(4));
+            Assert.That(status.Fraction, Is.EqualTo(1f));
+            Assert.That(new ArticleMediaStatus(ArticleMediaState.NotStarted, 0, 0, 0, 0).Fraction, Is.EqualTo(0f),
+                "nothing to divide by is an empty bar, not NaN");
+            Assert.That(default(ArticleMediaStatus).State, Is.EqualTo(ArticleMediaState.NothingToDownload));
+            Assert.That(default(ArticleMediaStatus).HasMedia, Is.False);
+        }
+
         static void AssertKind(string token, ArticleBlockKind expected)
         {
             Assert.That(ArticleTokens.TryParseBlockKind(token, out var kind), Is.True, token);

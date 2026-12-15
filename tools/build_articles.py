@@ -7,11 +7,19 @@ constrained authoring subset at BUILD time and emits typed block JSON that
 HERE — on a developer's machine, with a file name and a line number — instead of
 on a phone at a beach. See docs/educational-content-options.md §6.1 and §13.
 
+It also maintains the DOWNLOADABLE-MEDIA lock: photos and videos dropped in
+content/articles/media/ are hashed into content/articles/media.json (committed;
+the binaries are git-ignored and live in a public bucket), and every entry an
+article references is emitted into articles.json with its size and SHA-256 so
+the app can download and verify it after install. Uploading is NOT done here —
+this script never touches the network; see tools/articles_media.py.
+
 Usage:
     python3 tools/build_articles.py              # build and write (make articles)
     python3 tools/build_articles.py --check      # validate only, write nothing (CI)
     python3 tools/build_articles.py --verbose    # per-article block counts
-    python3 tools/build_articles.py --self-test  # in-memory parser/escaping assertions
+    python3 tools/build_articles.py --self-test  # parser/escaping assertions + the media
+                                                 # lock end to end in a temp dir (offline)
 
 Stdlib only — no PyYAML, no Markdown library, no venv (same constraint as
 tools/generate_firestore_indexes.py). Never opens Unity; safe with the Editor
@@ -26,10 +34,14 @@ produces a byte-identical file and no spurious Unity reimport.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import hashlib
+import io
 import json
 import re
 import shutil
 import sys
+import tempfile
 import unicodedata
 import uuid
 from pathlib import Path
@@ -42,6 +54,10 @@ from typing import Any, Dict, List, Optional, Tuple
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTENT_DIR = REPO_ROOT / "content" / "articles"
 CONTENT_IMAGES_DIR = CONTENT_DIR / "images"
+# Downloadable media: the binaries (git-ignored) and their committed lock file.
+# Both are derived from the content dir so a test can point the build at a temp tree.
+MEDIA_DIR_NAME = "media"
+MEDIA_LOCK_NAME = "media.json"
 
 UNITY_RESOURCES = REPO_ROOT / "src" / "app" / "MergulhoVirtual" / "Assets" / "Resources"
 OUTPUT_JSON = UNITY_RESOURCES / "articles.json"
@@ -65,6 +81,55 @@ GENERATED_NOTE = (
     "tools/build_articles.py — do not hand-edit; "
     "edit content/articles/*.md and run `make articles`"
 )
+
+# --- Downloadable media ----------------------------------------------------
+#
+# THE hosting constant. Download URL = MEDIA_BASE_URL + entry["object"]. It is
+# emitted into articles.json as `mediaBaseUrl` and baked into every downloadable
+# video block's `url`, so moving the files (another bucket, Cloudflare R2, …) is:
+# copy the objects keeping their paths, edit this one line, `make articles`,
+# `make articles-media-check`. Must be https:// and end with "/".
+MEDIA_BASE_URL = "https://storage.googleapis.com/conteudos-educacionais/"
+
+# An article references a downloadable file as `media/<file name>`; anything else
+# keeps its old meaning (a bundled Resources path, or an https:// stream URL).
+MEDIA_REF_PREFIX = "media/"
+
+# Extension -> kind. This is the whole set the app can use: its image decoder
+# reads JPEG and PNG and nothing else, and its video player is fed MP4.
+MEDIA_KINDS = {".jpg": "image", ".jpeg": "image", ".png": "image", ".mp4": "video"}
+
+MEDIA_LOCK_SCHEMA_VERSION = 1
+MEDIA_LOCK_NOTE = (
+    "Lock file for content/articles/media/ — maintained by `make articles` "
+    "(tools/build_articles.py). The binaries are git-ignored and live in the "
+    "bucket; this file is what gets committed. `object` is the only field meant "
+    "to be edited by hand (it is kept for as long as `sha256` still matches)."
+)
+MEDIA_ENTRY_FIELDS = ("id", "kind", "object", "sha256", "bytes")
+
+# New entries are content-addressed: articles/<first 16 hex of sha256>/<file name>.
+# A replaced file therefore gets a NEW url and the old object stays valid for
+# every APK already in the field that points at it.
+MEDIA_OBJECT_PREFIX = "articles"
+MEDIA_OBJECT_HASH_CHARS = 16
+
+# The id is the file name. Lowercase ASCII only: it ends up in a URL and as a
+# file name in the app's download cache, and a case-insensitive filesystem
+# (Windows, macOS) would otherwise let `Foto.jpg` and `foto.jpg` collide.
+MEDIA_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
+# `object` may be hand-edited, so it is checked too: URL-safe characters only,
+# so MEDIA_BASE_URL + object is always a URL that needs no percent-encoding.
+MEDIA_OBJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+# The app decodes a downloaded photo into a texture at full size, so the long
+# edge is capped (hard error); the byte size is only a download-cost smell.
+MAX_IMAGE_EDGE_PX = 2048
+LARGE_IMAGE_BYTES = 1_500_000
+
+# Files that may sit in content/articles/media/ without being media.
+MEDIA_DIR_IGNORED = {"README.md", "Thumbs.db"}
 
 # Front matter. `id`/`title`/`summary`/`category` are required; the rest optional.
 # Unknown keys are a hard ERROR: front matter is strictly typed, and a typo'd
@@ -106,6 +171,9 @@ BLOCK_FIELD_ORDER = (
     "title",
     "key",
     "name",
+    # Last on purpose: a block that uses no downloadable media serialises
+    # exactly as it did before the field existed.
+    "media",
 )
 
 ARTICLE_FIELD_ORDER = (
@@ -114,6 +182,7 @@ ARTICLE_FIELD_ORDER = (
     "summary",
     "category",
     "heroImage",
+    "heroMedia",
     "heroCredit",
     "order",
     "updated",
@@ -177,6 +246,14 @@ SENTINEL_RE = re.compile(r"\x00(\d+)\x00")
 # ---------------------------------------------------------------------------
 
 
+def shown_path(path: Path) -> str:
+    """Repo-relative when the path is inside the repo, as given otherwise."""
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
 class Diagnostics:
     """Collects every problem instead of stopping at the first one — a single
     run should tell the author everything that is wrong with their file."""
@@ -195,10 +272,7 @@ class Diagnostics:
     def _fmt(path: Optional[Path], line: Optional[int], message: str) -> str:
         if path is None:
             return message
-        try:
-            shown = path.relative_to(REPO_ROOT)
-        except ValueError:
-            shown = path
+        shown = shown_path(path)
         where = f"{shown}:{line}" if line else f"{shown}"
         return f"{where}: {message}"
 
@@ -455,13 +529,22 @@ def parse_front_matter(
 class ResourceIndex:
     """Knows what `Resources.Load` will find, and what the beach/species keys are."""
 
-    def __init__(self, diag: Diagnostics) -> None:
+    def __init__(
+        self,
+        diag: Diagnostics,
+        images_dir: Path = CONTENT_IMAGES_DIR,
+        media: Optional["MediaLibrary"] = None,
+    ) -> None:
         self.diag = diag
         self.species_keys = self._load_species_keys()
         self.beach_names = self._load_beach_names()
         # Images the author dropped in content/articles/images/ count as
         # resolvable even in --check mode, where nothing is copied yet.
-        self.pending_images = self._scan_pending_images()
+        self.pending_images = self._scan_pending_images(images_dir)
+        # Downloadable media (`media/<file>` references). Always present, so a
+        # parser never has to ask whether the feature is "on": with no lock and
+        # no folder it is simply empty and every media/ reference is unresolved.
+        self.media = media if media is not None else MediaLibrary.empty(diag)
 
     @staticmethod
     def _load_species_keys() -> set:
@@ -484,11 +567,11 @@ class ResourceIndex:
         return {str(p.get("name", "")) for p in data if p.get("name")}
 
     @staticmethod
-    def _scan_pending_images() -> Dict[str, Path]:
-        if not CONTENT_IMAGES_DIR.is_dir():
+    def _scan_pending_images(images_dir: Path) -> Dict[str, Path]:
+        if not images_dir.is_dir():
             return {}
         found: Dict[str, Path] = {}
-        for p in sorted(CONTENT_IMAGES_DIR.iterdir()):
+        for p in sorted(images_dir.iterdir()):
             if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS:
                 found[p.stem] = p
         return found
@@ -504,6 +587,451 @@ class ResourceIndex:
         # Not installed yet, but the author has the file staged for install.
         head, _, tail = src.rpartition("/")
         return head == "Articles" and tail in self.pending_images
+
+
+# ---------------------------------------------------------------------------
+# Downloadable media — content/articles/media/ + content/articles/media.json
+# ---------------------------------------------------------------------------
+#
+# The binaries are too big for git (the plan is ~100 items / ~10 GB), so the
+# bucket is the home of the bytes and the repo holds a LOCK: one entry per file
+# with its bucket path, size and SHA-256. Everything here is offline — hashing
+# and header parsing only. Uploading and the HTTP check live in
+# tools/articles_media.py, so `make articles` / `make articles-check` cannot
+# reach the network even by accident.
+
+
+def media_url(entry: Dict[str, Any]) -> str:
+    """The public download (and streaming) URL of a lock entry."""
+    return MEDIA_BASE_URL + entry["object"]
+
+
+def media_kind_for(name: str) -> Optional[str]:
+    return MEDIA_KINDS.get(Path(name).suffix.lower())
+
+
+def default_media_object(sha256: str, name: str) -> str:
+    return f"{MEDIA_OBJECT_PREFIX}/{sha256[:MEDIA_OBJECT_HASH_CHARS]}/{name}"
+
+
+def hash_file(path: Path) -> Tuple[str, int]:
+    """(sha256 hex, size in bytes), streamed — a video can be hundreds of MB."""
+    digest = hashlib.sha256()
+    size = 0
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(1 << 20)
+            if not chunk:
+                break
+            digest.update(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
+
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+JPEG_SOI = b"\xff\xd8"
+# SOF0..SOF15 carry the frame size; these three share the 0xCn range but are
+# not frame headers (Huffman tables, a reserved JPEG extension, arithmetic
+# conditioning), so they must be skipped like any other segment.
+JPEG_NOT_SOF = (0xC4, 0xC8, 0xCC)
+
+
+def read_image_header(path: Path) -> Tuple[str, int, int]:
+    """("jpeg" | "png", width, height) read from the file's own bytes.
+
+    Stdlib only, so the header is parsed by hand: a PNG's size is the first
+    eight bytes of its mandatory first chunk (IHDR); a JPEG's is in its frame
+    header (SOFn), found by walking the marker segments. Raises ValueError with
+    an author-readable reason for anything that is not a readable JPEG or PNG —
+    the EXTENSION is deliberately not consulted, because a WebP or HEIC renamed
+    to `.jpg` uploads fine and then fails to decode on the phone.
+    """
+    with open(path, "rb") as fh:
+        head = fh.read(24)
+        if head.startswith(PNG_SIGNATURE):
+            if len(head) < 24 or head[12:16] != b"IHDR":
+                raise ValueError("it starts like a PNG but has no IHDR header (truncated?)")
+            width = int.from_bytes(head[16:20], "big")
+            height = int.from_bytes(head[20:24], "big")
+            if width <= 0 or height <= 0:
+                raise ValueError("the PNG header declares a zero-sized image")
+            return "png", width, height
+        if not head.startswith(JPEG_SOI):
+            raise ValueError("its first bytes are neither a JPEG nor a PNG signature")
+        fh.seek(2)
+        while True:
+            byte = fh.read(1)
+            if not byte:
+                raise ValueError("it starts like a JPEG but ends before a frame header")
+            if byte != b"\xff":
+                continue
+            marker = fh.read(1)
+            while marker == b"\xff":  # fill bytes before a marker are legal
+                marker = fh.read(1)
+            if not marker:
+                raise ValueError("it starts like a JPEG but ends before a frame header")
+            code = marker[0]
+            if code in (0x00, 0x01, 0xD8) or 0xD0 <= code <= 0xD7:
+                continue  # stuffed byte / standalone markers: no length follows
+            if code in (0xD9, 0xDA):
+                raise ValueError("the JPEG has image data but no frame header")
+            raw_len = fh.read(2)
+            if len(raw_len) < 2:
+                raise ValueError("it starts like a JPEG but ends before a frame header")
+            seg_len = int.from_bytes(raw_len, "big")
+            if seg_len < 2:
+                raise ValueError("the JPEG has a corrupt segment length")
+            if 0xC0 <= code <= 0xCF and code not in JPEG_NOT_SOF:
+                frame = fh.read(5)  # precision(1) height(2) width(2)
+                if len(frame) < 5:
+                    raise ValueError("the JPEG frame header is truncated")
+                height = int.from_bytes(frame[1:3], "big")
+                width = int.from_bytes(frame[3:5], "big")
+                if width <= 0 or height <= 0:
+                    raise ValueError("the JPEG frame header declares a zero-sized image")
+                return "jpeg", width, height
+            fh.seek(seg_len - 2, 1)
+
+
+def suggest_media_name(name: str) -> str:
+    """A legal id close to `name`, for the "rename it" error."""
+    ascii_name = (
+        unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    )
+    stem, dot, ext = ascii_name.lower().rpartition(".")
+    stem = re.sub(r"[^a-z0-9._-]+", "-", stem).strip("-._") or "arquivo"
+    return f"{stem}{dot}{ext}"
+
+
+def scan_media_dir(media_dir: Path, diag: Diagnostics) -> Dict[str, Path]:
+    """id (= file name) -> path, for every usable file in content/articles/media/."""
+    if not media_dir.is_dir():
+        return {}
+    found: Dict[str, Path] = {}
+    for p in sorted(media_dir.iterdir()):
+        name = p.name
+        if name.startswith(".") or name in MEDIA_DIR_IGNORED:
+            continue
+        if p.is_dir():
+            diag.warn(
+                p, None, "subfolders of media/ are ignored — a media id is a flat file name"
+            )
+            continue
+        if not p.is_file():
+            continue
+        if media_kind_for(name) is None:
+            diag.error(
+                p,
+                None,
+                f"unsupported media type {p.suffix or name!r} — the app can use "
+                f".jpg/.jpeg/.png photos and .mp4 videos and nothing else. "
+                f"Convert the file, or take it out of this folder",
+            )
+            continue
+        if not MEDIA_ID_RE.match(name):
+            diag.error(
+                p,
+                None,
+                f"a media file name must be lowercase ASCII letters, digits, "
+                f"`.`, `_` or `-` (it becomes the media id, a URL segment and a "
+                f"file name on the phone) — rename it, e.g. to "
+                f"{suggest_media_name(name)!r}",
+            )
+            continue
+        found[name] = p
+    return found
+
+
+def media_entry_problem(raw: Any) -> Optional[str]:
+    """Why `raw` is not a well-formed lock entry, or None when it is."""
+    if not isinstance(raw, dict):
+        return "an entry must be a JSON object"
+    missing = [k for k in MEDIA_ENTRY_FIELDS if k not in raw]
+    if missing:
+        return f"missing field(s): {', '.join(missing)}"
+    unknown = sorted(set(raw) - set(MEDIA_ENTRY_FIELDS))
+    if unknown:
+        return f"unknown field(s): {', '.join(unknown)}"
+    name = raw["id"]
+    if not isinstance(name, str) or not MEDIA_ID_RE.match(name):
+        return f"id {name!r} is not a lowercase media file name"
+    kind = media_kind_for(name)
+    if kind is None:
+        return f"id {name!r} must end in {', '.join(sorted(MEDIA_KINDS))}"
+    if raw["kind"] != kind:
+        return f"{name}: kind {raw['kind']!r} does not match the extension (expected {kind!r})"
+    obj = raw["object"]
+    if not isinstance(obj, str) or not MEDIA_OBJECT_RE.match(obj):
+        return (
+            f"{name}: object {obj!r} must be a bucket path of URL-safe characters "
+            f"(letters, digits, `.`, `_`, `-`, `/`) with no leading slash"
+        )
+    if not isinstance(raw["sha256"], str) or not SHA256_RE.match(raw["sha256"]):
+        return f"{name}: sha256 must be 64 lowercase hex characters"
+    size = raw["bytes"]
+    if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
+        return f"{name}: bytes must be a positive integer"
+    return None
+
+
+def load_media_lock(lock_path: Path, diag: Diagnostics) -> Dict[str, Dict[str, Any]]:
+    """id -> entry from media.json. A missing file is an empty lock; a malformed
+    one is a hard error (never silently discarded — it is the only record of
+    where the published files live)."""
+    if not lock_path.is_file():
+        return {}
+    try:
+        data = json.loads(lock_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        diag.error(lock_path, None, f"not readable as JSON ({exc}) — fix it or restore it from git")
+        return {}
+    raw_entries = data.get("media") if isinstance(data, dict) else None
+    if not isinstance(raw_entries, list):
+        diag.error(lock_path, None, "expected a JSON object with a `media` array")
+        return {}
+    entries: Dict[str, Dict[str, Any]] = {}
+    for i, raw in enumerate(raw_entries):
+        problem = media_entry_problem(raw)
+        if problem:
+            diag.error(lock_path, None, f"media[{i}]: {problem}")
+            continue
+        if raw["id"] in entries:
+            diag.error(lock_path, None, f"media[{i}]: duplicate id {raw['id']!r}")
+            continue
+        entries[raw["id"]] = {k: raw[k] for k in MEDIA_ENTRY_FIELDS}
+    return entries
+
+
+def serialize_media_lock(entries: Dict[str, Dict[str, Any]]) -> str:
+    """Sorted by id, fixed field order, LF, trailing newline — byte-stable."""
+    payload = {
+        "schemaVersion": MEDIA_LOCK_SCHEMA_VERSION,
+        "_note": MEDIA_LOCK_NOTE,
+        "media": [
+            {k: entries[name][k] for k in MEDIA_ENTRY_FIELDS} for name in sorted(entries)
+        ],
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=False) + "\n"
+
+
+class MediaLibrary:
+    """The lock, reconciled with whatever binaries this machine happens to have.
+
+    For each file present in content/articles/media/ the entry is (re)computed
+    from the bytes. An entry whose file is ABSENT is trusted exactly as written:
+    the binaries are git-ignored, so a clone without them — CI, another
+    developer — must still build the same articles.json.
+
+    The sticky-object rule: when a file's SHA-256 still matches its lock entry,
+    the entry's `object` is kept untouched, whatever it says. That is what lets
+    an entry point at an object that already lives elsewhere in the bucket (the
+    hand-edited `videos/…` path of the first video). Only a CHANGED hash
+    recomputes `object`, to a fresh content-addressed path.
+    """
+
+    def __init__(self, content_dir: Optional[Path], diag: Diagnostics) -> None:
+        self.diag = diag
+        self.referenced: set = set()
+        self.changes: List[str] = []
+        # ids whose local file already produced an error: references to them
+        # stay quiet instead of piling an "unresolved" on top of the real cause.
+        self.broken: set = set()
+        self.locked: Dict[str, Dict[str, Any]] = {}
+        self.local: Dict[str, Path] = {}
+        self.entries: Dict[str, Dict[str, Any]] = {}
+        self.media_dir: Optional[Path] = None
+        self.lock_path: Optional[Path] = None
+        if content_dir is None:
+            return
+        self.media_dir = content_dir / MEDIA_DIR_NAME
+        self.lock_path = content_dir / MEDIA_LOCK_NAME
+        self.locked = load_media_lock(self.lock_path, diag)
+        self.local = scan_media_dir(self.media_dir, diag)
+        self.entries = {name: dict(entry) for name, entry in self.locked.items()}
+        for name in sorted(self.local):
+            self._lock_local_file(name, self.local[name])
+
+    @classmethod
+    def empty(cls, diag: Diagnostics) -> "MediaLibrary":
+        return cls(None, diag)
+
+    # -- reconciling one local file ----------------------------------------
+
+    def _lock_local_file(self, name: str, path: Path) -> None:
+        kind = MEDIA_KINDS[path.suffix.lower()]
+        try:
+            sha, size = hash_file(path)
+        except OSError as exc:
+            self.diag.error(path, None, f"could not read the file ({exc})")
+            self.broken.add(name)
+            return
+        if size == 0:
+            self.diag.error(path, None, "the file is empty")
+            self.broken.add(name)
+            return
+        if not self._validate_local_file(kind, path, size):
+            self.broken.add(name)
+
+        previous = self.locked.get(name)
+        if previous is not None and previous["sha256"] == sha:
+            obj = previous["object"]  # sticky: same bytes, same home
+        else:
+            obj = default_media_object(sha, name)
+        entry = {"id": name, "kind": kind, "object": obj, "sha256": sha, "bytes": size}
+        if previous is None:
+            self.changes.append(f"+ {name} (new) -> {obj}")
+        elif previous != entry:
+            what = "content changed" if previous["sha256"] != sha else "entry corrected"
+            self.changes.append(f"~ {name} ({what}) -> {obj}")
+        self.entries[name] = entry
+
+    def _validate_local_file(self, kind: str, path: Path, size: int) -> bool:
+        """Checks that need the bytes, so they run only where the file is."""
+        if kind == "video":
+            try:
+                with open(path, "rb") as fh:
+                    head = fh.read(12)
+            except OSError:
+                head = b""
+            if head[4:8] != b"ftyp":
+                self.diag.warn(
+                    path,
+                    None,
+                    "does not start with an MP4 `ftyp` box — check that it is "
+                    "really an MP4 (and not, say, a saved error page) before "
+                    "publishing it",
+                )
+            return True
+
+        try:
+            fmt, width, height = read_image_header(path)
+        except (OSError, ValueError) as exc:
+            self.diag.error(
+                path,
+                None,
+                f"not a usable image: {exc}. The app decodes JPEG and PNG only, "
+                f"and this check reads the file's bytes, not its extension — "
+                f"convert it (WebP, HEIC, AVIF, GIF… will not display)",
+            )
+            return False
+        ok = True
+        expected = "png" if path.suffix.lower() == ".png" else "jpeg"
+        if fmt != expected:
+            right_ext = ".png" if fmt == "png" else ".jpg"
+            self.diag.error(
+                path,
+                None,
+                f"the file is a {fmt.upper()} but is named {path.suffix} — rename "
+                f"it to {path.stem + right_ext!r} (and update the articles that "
+                f"reference it)",
+            )
+            ok = False
+        if max(width, height) > MAX_IMAGE_EDGE_PX:
+            self.diag.error(
+                path,
+                None,
+                f"image is {width}x{height} px — the long edge must be at most "
+                f"{MAX_IMAGE_EDGE_PX} px (the app decodes it at full size on a "
+                f"phone). Resize it and run `make articles` again, e.g. "
+                f"`magick {path.name} -resize {MAX_IMAGE_EDGE_PX}x{MAX_IMAGE_EDGE_PX}\\> {path.name}`",
+            )
+            ok = False
+        if size > LARGE_IMAGE_BYTES:
+            self.diag.warn(
+                path,
+                None,
+                f"image is {size / 1e6:.1f} MB — over {LARGE_IMAGE_BYTES / 1e6:.1f} MB "
+                f"is a slow download on island mobile data; consider a lower "
+                f"JPEG quality",
+            )
+        return ok
+
+    # -- references from articles --------------------------------------------
+
+    def resolve(
+        self, ref: str, want_kind: str, path: Path, line: int, what: str
+    ) -> Optional[Dict[str, Any]]:
+        """The lock entry behind a `media/<name>` reference, or None after
+        reporting why there is none. A resolved entry is marked referenced —
+        only those are emitted into articles.json."""
+        name = ref[len(MEDIA_REF_PREFIX):]
+        kind = media_kind_for(name)
+        if kind is None or not MEDIA_ID_RE.match(name):
+            self.diag.error(
+                path,
+                line,
+                f"{what} {ref!r} is not a media reference — expected "
+                f"`media/<file name>` with a lowercase name ending in "
+                f"{', '.join(sorted(MEDIA_KINDS))}",
+            )
+            return None
+        if kind != want_kind:
+            hint = (
+                f"a video goes in `@video[Título]({ref})`"
+                if kind == "video"
+                else f'a photo goes in `![Legenda]({ref} "Crédito")` or `hero: {ref}`'
+            )
+            self.diag.error(
+                path,
+                line,
+                f"{what} {ref!r} is {'a video' if kind == 'video' else 'an image'} "
+                f"file where {'a video' if want_kind == 'video' else 'an image'} "
+                f"is expected — {hint}",
+            )
+            return None
+        if name in self.broken:
+            return None
+        entry = self.entries.get(name)
+        if entry is None:
+            self.diag.error(
+                path,
+                line,
+                f"{what} {ref!r} does not resolve: no {name!r} entry in "
+                f"content/articles/{MEDIA_LOCK_NAME} and no such file in "
+                f"content/articles/{MEDIA_DIR_NAME}/. Drop the file there and "
+                f"re-run `make articles`",
+            )
+            return None
+        self.referenced.add(name)
+        return entry
+
+    # -- outputs -------------------------------------------------------------
+
+    def referenced_entries(self) -> List[Dict[str, Any]]:
+        """What goes into articles.json `media[]`: referenced entries, by id."""
+        return [
+            {k: self.entries[name][k] for k in MEDIA_ENTRY_FIELDS}
+            for name in sorted(self.referenced)
+        ]
+
+    def warn_unreferenced(self) -> None:
+        for name in sorted(set(self.entries) - self.referenced - self.broken):
+            self.diag.warn(
+                self.lock_path,
+                None,
+                f"{name} is not referenced by any article — it stays in the lock "
+                f"but is NOT emitted into articles.json (remove the entry, and "
+                f"the file, if it is no longer wanted)",
+            )
+
+    def lock_text(self) -> str:
+        return serialize_media_lock(self.entries)
+
+    def lock_is_current(self) -> bool:
+        """True when writing the lock now would change nothing. A lock that does
+        not exist is current as long as there is nothing to record."""
+        if self.lock_path is None:
+            return True
+        if not self.lock_path.is_file():
+            return not self.entries
+        return self.lock_path.read_text(encoding="utf-8") == self.lock_text()
+
+    def write_lock(self) -> bool:
+        if self.lock_is_current() or self.lock_path is None:
+            return False
+        with open(self.lock_path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(self.lock_text())
+        return True
 
 
 # ---------------------------------------------------------------------------
@@ -773,6 +1301,20 @@ class ArticleParser:
             )
             return
         caption, src, credit = m.group(1).strip(), m.group(2).strip(), (m.group(3) or "").strip()
+        block: Dict[str, Any]
+        if src.startswith(MEDIA_REF_PREFIX):
+            # Downloadable photo: identified by its media id, NO `src` — there
+            # is nothing in Resources for the app to load.
+            entry = self.index.media.resolve(src, "image", self.path, line_no, "image")
+            if entry is None:
+                return
+            block = {"type": "image", "media": entry["id"]}
+            if caption:
+                block["caption"] = self._inline(caption, line_no)
+            if credit:
+                block["credit"] = self._inline(credit, line_no)
+            self.blocks.append(block)
+            return
         if not self.index.sprite_exists(src):
             self.diag.error(
                 self.path,
@@ -780,10 +1322,11 @@ class ArticleParser:
                 f"image src {src!r} does not resolve to a file under "
                 f"Assets/Resources/ (tried {', '.join(IMAGE_EXTENSIONS)}) — "
                 f"paths are Resources.Load paths WITHOUT an extension, e.g. "
-                f"Beaches/praia_do_sancho",
+                f"Beaches/praia_do_sancho (a downloadable photo is "
+                f"`media/<file name with extension>` instead)",
             )
             return
-        block: Dict[str, Any] = {"type": "image", "src": src}
+        block = {"type": "image", "src": src}
         if caption:
             block["caption"] = self._inline(caption, line_no)
         if credit:
@@ -798,7 +1341,7 @@ class ArticleParser:
                 line_no,
                 f"unknown directive {stripped!r} — a directive must be alone on "
                 f"its line: @especie[chave], @praia[Nome], "
-                f"@video[Título](https://…)",
+                f"@video[Título](https://…) or @video[Título](media/arquivo.mp4)",
             )
             return
         name, arg, url = m.group(1).lower(), m.group(2).strip(), m.group(3)
@@ -813,7 +1356,10 @@ class ArticleParser:
             return
         if spec["takes_url"] and url is None:
             self.diag.error(
-                self.path, line_no, f"@{name}[…] needs a (https://…) URL after it"
+                self.path,
+                line_no,
+                f"@{name}[…] needs a (https://…) URL or a (media/arquivo.mp4) "
+                f"reference after it",
             )
             return
         if not spec["takes_url"] and url is not None:
@@ -848,13 +1394,33 @@ class ArticleParser:
             self.blocks.append({"type": "beachRef", "name": arg})
             return
 
-        # @video
+        # @video — either a downloadable file or a stream-only https:// URL.
+        target = (url or "").strip()
+        if target.startswith(MEDIA_REF_PREFIX):
+            entry = self.index.media.resolve(target, "video", self.path, line_no, "@video")
+            if entry is None:
+                return
+            if not arg:
+                self.diag.error(self.path, line_no, "@video[…] needs a title")
+                return
+            # `url` is still emitted — the same object, addressed directly — so
+            # the card can stream before (or without) the download; `media` is
+            # what tells the app the file is also downloadable.
+            self.blocks.append(
+                {
+                    "type": "video",
+                    "url": media_url(entry),
+                    "title": self._inline(arg, line_no),
+                    "media": entry["id"],
+                }
+            )
+            return
         if not URL_RE.match(url or ""):
             self.diag.error(
                 self.path,
                 line_no,
-                f"@video URL must be https:// with no spaces or quotes, got "
-                f"{url!r}",
+                f"@video target must be an https:// URL with no spaces or "
+                f"quotes, or a downloadable `media/<arquivo>.mp4`, got {url!r}",
             )
             return
         if not arg:
@@ -911,12 +1477,20 @@ def build_article(
         )
 
     hero = fm.get("hero", "").strip()
-    if hero and not index.sprite_exists(hero):
+    hero_media = ""
+    if hero.startswith(MEDIA_REF_PREFIX):
+        # A downloadable cover: emitted as `heroMedia` (the media id) INSTEAD of
+        # `heroImage` — there is no Resources sprite behind it.
+        entry = index.media.resolve(hero, "image", path, 1, "hero")
+        hero_media = entry["id"] if entry else ""
+        hero = ""
+    elif hero and not index.sprite_exists(hero):
         diag.error(
             path,
             1,
             f"hero {hero!r} does not resolve to a file under Assets/Resources/ "
-            f"(tried {', '.join(IMAGE_EXTENSIONS)})",
+            f"(tried {', '.join(IMAGE_EXTENSIONS)}) — a downloadable cover is "
+            f"`media/<file name with extension>` instead",
         )
         hero = ""
 
@@ -950,6 +1524,8 @@ def build_article(
     }
     if hero:
         article["heroImage"] = hero
+    if hero_media:
+        article["heroMedia"] = hero_media
     hero_credit = fm.get("heroCredit", "").strip()
     if hero_credit:
         article["heroCredit"] = escape_text(hero_credit)
@@ -1004,27 +1580,31 @@ def fresh_meta_from(template: Path, dest_meta: Path) -> bool:
     return True
 
 
-def install_images(verbose: bool) -> List[str]:
+def install_images(
+    verbose: bool,
+    images_dir: Path = CONTENT_IMAGES_DIR,
+    dest_dir: Path = ARTICLE_IMAGES_DIR,
+) -> List[str]:
     """Copy every staged image into Assets/Resources/Articles/ and give it a
     Sprite .meta. Byte-identical destinations are left alone so Unity does not
     reimport, and so a no-op build really is a no-op."""
-    if not CONTENT_IMAGES_DIR.is_dir():
+    if not images_dir.is_dir():
         return []
     staged = [
         p
-        for p in sorted(CONTENT_IMAGES_DIR.iterdir())
+        for p in sorted(images_dir.iterdir())
         if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
     ]
     if not staged:
         return []
-    ARTICLE_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+    dest_dir.mkdir(parents=True, exist_ok=True)
     fresh_meta_from(
         FOLDER_META_TEMPLATE,
-        ARTICLE_IMAGES_DIR.parent / (ARTICLE_IMAGES_DIR.name + ".meta"),
+        dest_dir.parent / (dest_dir.name + ".meta"),
     )
     actions: List[str] = []
     for src in staged:
-        dest = ARTICLE_IMAGES_DIR / src.name
+        dest = dest_dir / src.name
         if dest.exists() and dest.read_bytes() == src.read_bytes():
             if verbose:
                 actions.append(f"  = Articles/{src.name} (unchanged)")
@@ -1043,32 +1623,53 @@ def install_images(verbose: bool) -> List[str]:
 # ---------------------------------------------------------------------------
 
 
-def serialize(articles: List[Dict[str, Any]]) -> str:
+def serialize(
+    articles: List[Dict[str, Any]], media: Optional[List[Dict[str, Any]]] = None
+) -> str:
+    # `mediaBaseUrl` + `media` are purely additive (schemaVersion stays 1: an
+    # older reader ignores keys it does not know). `media` lists ONLY the
+    # entries an article references, sorted by id, and is `[]` when none is.
     payload = {
         "schemaVersion": SCHEMA_VERSION,
         "_generated": GENERATED_NOTE,
+        "mediaBaseUrl": MEDIA_BASE_URL,
+        "media": list(media or []),
         "articles": articles,
     }
     return json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=False) + "\n"
 
 
-def build(check_only: bool, verbose: bool) -> int:
+def build(
+    check_only: bool,
+    verbose: bool,
+    content_dir: Path = CONTENT_DIR,
+    output_json: Path = OUTPUT_JSON,
+) -> int:
+    """`content_dir` / `output_json` default to the real tree; the self-test
+    points them at a temp dir so the whole build can be exercised end to end
+    without touching content/ or the Unity project."""
     diag = Diagnostics()
 
-    if not CONTENT_DIR.is_dir():
-        print(f"No content directory at {CONTENT_DIR}", file=sys.stderr)
+    if not content_dir.is_dir():
+        print(f"No content directory at {content_dir}", file=sys.stderr)
         return 1
 
-    sources = sorted(p for p in CONTENT_DIR.glob("*.md") if p.name != "README.md")
+    sources = sorted(p for p in content_dir.glob("*.md") if p.name != "README.md")
     if not sources:
-        print(f"No articles found in {CONTENT_DIR}", file=sys.stderr)
+        print(f"No articles found in {content_dir}", file=sys.stderr)
         return 1
 
+    images_dir = content_dir / CONTENT_IMAGES_DIR.name
     installed: List[str] = []
     if not check_only:
-        installed = install_images(verbose)
+        installed = install_images(
+            verbose, images_dir, output_json.parent / ARTICLE_IMAGES_DIR.name
+        )
 
-    index = ResourceIndex(diag)
+    # Hashes whatever binaries are present and reconciles them with the lock —
+    # in memory only; nothing is written until the error gate below has passed.
+    media = MediaLibrary(content_dir, diag)
+    index = ResourceIndex(diag, images_dir, media)
 
     articles: List[Dict[str, Any]] = []
     seen_ids: Dict[str, Path] = {}
@@ -1082,7 +1683,7 @@ def build(check_only: bool, verbose: bool) -> int:
                 path,
                 1,
                 f"duplicate id {aid!r} — already used by "
-                f"{seen_ids[aid].relative_to(REPO_ROOT)}",
+                f"{shown_path(seen_ids[aid])}",
             )
             continue
         seen_ids[aid] = path
@@ -1090,6 +1691,10 @@ def build(check_only: bool, verbose: bool) -> int:
 
     # Index order is the contract's: order asc, then title.
     articles.sort(key=lambda a: (a["order"], a["title"]))
+
+    media.warn_unreferenced()
+    out_shown = shown_path(output_json)
+    lock_shown = shown_path(media.lock_path) if media.lock_path else MEDIA_LOCK_NAME
 
     diag.report()
     if not diag.ok:
@@ -1100,14 +1705,18 @@ def build(check_only: bool, verbose: bool) -> int:
             f" ({len(installed)} staged photo(s) had already been installed — that step "
             f"runs first so image references can resolve)" if installed else ""
         )
+        lock_note = (
+            f" {lock_shown} was left untouched too." if not media.lock_is_current() else ""
+        )
         print(
             f"\n{len(diag.errors)} error(s) — no articles.json written{staged}. "
-            f"Fix the files above and re-run.",
+            f"Fix the files above and re-run.{lock_note}",
             file=sys.stderr,
         )
         return 1
 
-    text = serialize(articles)
+    media_entries = media.referenced_entries()
+    text = serialize(articles, media_entries)
     total_blocks = sum(len(a["blocks"]) for a in articles)
     kinds: Dict[str, int] = {}
     for a in articles:
@@ -1128,9 +1737,24 @@ def build(check_only: bool, verbose: bool) -> int:
             print(f"      {shape}")
 
     if check_only:
-        stale = not OUTPUT_JSON.is_file() or OUTPUT_JSON.read_text(
+        stale = not output_json.is_file() or output_json.read_text(
             encoding="utf-8"
         ) != text
+        # Same gate, second artifact: the lock is committed and the binaries are
+        # not, so "dropped a file in media/, forgot to run `make articles`" would
+        # otherwise reach a clone that cannot notice — it has no bytes to hash.
+        # Checked first because a stale lock usually explains a stale JSON.
+        if not media.lock_is_current():
+            pending = "; ".join(media.changes) or "it is not in canonical form"
+            print(
+                f"articles-check FAILED — the sources are valid "
+                f"({len(articles)} article(s), {total_blocks} block(s), "
+                f"{len(diag.warnings)} warning(s)), but {lock_shown} does not "
+                f"match the files in {MEDIA_DIR_NAME}/ ({pending}). "
+                f"Run `make articles` and commit the result.",
+                file=sys.stderr,
+            )
+            return 1
         if stale:
             # --check is the CI / pre-commit gate, and the failure it exists to catch
             # is exactly "edited a .md, forgot to regenerate": the app reads ONLY
@@ -1141,7 +1765,7 @@ def build(check_only: bool, verbose: bool) -> int:
                 f"articles-check FAILED — the sources are valid "
                 f"({len(articles)} article(s), {total_blocks} block(s), "
                 f"{len(diag.warnings)} warning(s)), but "
-                f"{OUTPUT_JSON.relative_to(REPO_ROOT)} does not match them. "
+                f"{out_shown} does not match them. "
                 f"Run `make articles` and commit the result.",
                 file=sys.stderr,
             )
@@ -1155,18 +1779,26 @@ def build(check_only: bool, verbose: bool) -> int:
     for line in installed:
         print(line)
 
-    unchanged = OUTPUT_JSON.is_file() and OUTPUT_JSON.read_text(encoding="utf-8") == text
+    lock_changes = list(media.changes)
+    if media.write_lock():
+        print(f"  + {lock_shown}")
+        for change in lock_changes:
+            print(f"      {change}")
+    elif media.entries:
+        print(f"  = {lock_shown} (unchanged)")
+
+    unchanged = output_json.is_file() and output_json.read_text(encoding="utf-8") == text
     if unchanged:
-        print(f"  = {OUTPUT_JSON.relative_to(REPO_ROOT)} (unchanged)")
+        print(f"  = {out_shown} (unchanged)")
     else:
-        OUTPUT_JSON.parent.mkdir(parents=True, exist_ok=True)
-        with open(OUTPUT_JSON, "w", encoding="utf-8", newline="\n") as fh:
+        output_json.parent.mkdir(parents=True, exist_ok=True)
+        with open(output_json, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
-        print(f"  + {OUTPUT_JSON.relative_to(REPO_ROOT)}")
+        print(f"  + {out_shown}")
     if fresh_meta_from(
-        TEXTASSET_META_TEMPLATE, OUTPUT_JSON.with_suffix(OUTPUT_JSON.suffix + ".meta")
+        TEXTASSET_META_TEMPLATE, output_json.with_suffix(output_json.suffix + ".meta")
     ):
-        print(f"  + {OUTPUT_JSON.name}.meta (TextAsset, fresh GUID)")
+        print(f"  + {output_json.name}.meta (TextAsset, fresh GUID)")
 
     kind_list = ", ".join(f"{k}×{v}" for k, v in sorted(kinds.items()))
     print(
@@ -1174,13 +1806,24 @@ def build(check_only: bool, verbose: bool) -> int:
         f"{len(text.encode('utf-8'))} bytes"
     )
     print(f"  block types: {kind_list}")
+    if media.entries:
+        total_bytes = sum(e["bytes"] for e in media_entries)
+        print(
+            f"  downloadable media: {len(media_entries)} referenced "
+            f"({total_bytes / 1e6:.1f} MB), {len(media.entries)} in the lock"
+        )
+    if lock_changes:
+        print(
+            "  media.json changed — `make articles-publish` uploads the new "
+            "file(s); `make articles-media-check` is the pre-release gate"
+        )
     if diag.warnings:
         print(f"  {len(diag.warnings)} warning(s) — see above")
     return 0
 
 
 # ---------------------------------------------------------------------------
-# Self-test — the escaping contract, in memory, no filesystem
+# Self-test — the escaping contract in memory, then the media lock in a temp dir
 # ---------------------------------------------------------------------------
 
 
@@ -1361,13 +2004,393 @@ def self_test() -> int:
     if not d9.errors:
         failures.append("an unknown front-matter key should be an error")
 
+    self_test_media(failures)
+
     if failures:
         print("self-test FAILED:", file=sys.stderr)
         for f in failures:
             print(f"  - {f}", file=sys.stderr)
         return 1
-    print("self-test OK — escaping, inline markup, blocks and front matter")
+    print(
+        "self-test OK — escaping, inline markup, blocks, front matter and "
+        "downloadable media (lock, references, validation, --check)"
+    )
     return 0
+
+
+# -- fixtures: the smallest byte strings the validators accept ---------------
+
+
+def _fake_png(width: int, height: int) -> bytes:
+    """Signature + IHDR is all the header parser reads; the rest is padding."""
+    ihdr = width.to_bytes(4, "big") + height.to_bytes(4, "big") + b"\x08\x02\x00\x00\x00"
+    return PNG_SIGNATURE + (13).to_bytes(4, "big") + b"IHDR" + ihdr + b"\x00" * 4
+
+
+def _fake_jpeg(width: int, height: int, progressive: bool = False, salt: bytes = b"") -> bytes:
+    """SOI, an APP0 and a DHT segment to walk past, then the frame header. The
+    DHT (0xC4) sits in the SOF marker range on purpose — mistaking it for a
+    frame header is the classic bug in a hand-written JPEG size reader."""
+    app0 = b"\xff\xe0" + (16).to_bytes(2, "big") + b"JFIF\x00" + b"\x00" * 9
+    dht = b"\xff\xc4" + (6).to_bytes(2, "big") + b"\x7f\x7f\x7f\x7f"
+    sof = (
+        (b"\xff\xc2" if progressive else b"\xff\xc0")
+        + (11).to_bytes(2, "big")
+        + b"\x08"
+        + height.to_bytes(2, "big")
+        + width.to_bytes(2, "big")
+        + b"\x01\x01\x11\x00"
+    )
+    return JPEG_SOI + app0 + dht + sof + b"\xff\xd9" + salt
+
+
+def _fake_mp4(salt: bytes = b"") -> bytes:
+    return (24).to_bytes(4, "big") + b"ftypmp42" + b"\x00" * 12 + salt
+
+
+def self_test_media(failures: List[str]) -> None:
+    """The downloadable-media half, end to end through `build()` in a temp tree.
+
+    Nothing here reads content/articles/ or writes into the Unity project, and
+    nothing can reach the network — this module has no code that does.
+    """
+
+    def eq(got: Any, want: Any, label: str) -> None:
+        if got != want:
+            failures.append(f"media: {label}\n      got:  {got!r}\n      want: {want!r}")
+
+    def ok(cond: Any, label: str) -> None:
+        if not cond:
+            failures.append(f"media: {label}")
+
+    def sha(data: bytes) -> str:
+        return hashlib.sha256(data).hexdigest()
+
+    def run(content: Path, out: Path, check: bool = False) -> Tuple[int, str]:
+        buf_out, buf_err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(buf_out), contextlib.redirect_stderr(buf_err):
+            rc = build(check_only=check, verbose=False, content_dir=content, output_json=out)
+        return rc, buf_out.getvalue() + buf_err.getvalue()
+
+    def snapshot(root: Path) -> Dict[str, bytes]:
+        return {
+            str(f.relative_to(root)): f.read_bytes()
+            for f in sorted(root.rglob("*"))
+            if f.is_file()
+        }
+
+    front = ["---", "id: a", "title: T", "summary: S", "category: C"]
+
+    def article(extra_front: List[str], body: List[str]) -> str:
+        return "\n".join(front + extra_front + ["---"] + body) + "\n"
+
+    # -- header parsing, on its own -----------------------------------------
+    with tempfile.TemporaryDirectory(prefix="articles-selftest-") as tmp_name:
+        tmp = Path(tmp_name)
+        (tmp / "a.png").write_bytes(_fake_png(640, 480))
+        (tmp / "b.jpg").write_bytes(_fake_jpeg(1024, 768))
+        (tmp / "c.jpg").write_bytes(_fake_jpeg(2048, 100, progressive=True))
+        (tmp / "d.jpg").write_bytes(b"RIFF\x00\x00\x00\x00WEBPVP8 ")
+        (tmp / "e.png").write_bytes(PNG_SIGNATURE + b"\x00" * 4)
+        eq(read_image_header(tmp / "a.png"), ("png", 640, 480), "PNG size comes from IHDR")
+        eq(
+            read_image_header(tmp / "b.jpg"),
+            ("jpeg", 1024, 768),
+            "JPEG size comes from SOF0, past APP0 and a DHT that is not a frame header",
+        )
+        eq(read_image_header(tmp / "c.jpg"), ("jpeg", 2048, 100), "progressive JPEG (SOF2)")
+        for bad in ("d.jpg", "e.png"):
+            try:
+                read_image_header(tmp / bad)
+                failures.append(f"media: {bad} should not parse as an image")
+            except ValueError:
+                pass
+
+    eq(MEDIA_BASE_URL.endswith("/") and bool(URL_RE.match(MEDIA_BASE_URL)), True,
+       "MEDIA_BASE_URL is https:// and ends with a slash")
+    eq(BLOCK_FIELD_ORDER[-1], "media", "`media` stays the LAST block field (existing blocks keep their bytes)")
+
+    # -- byte-identical output for a corpus that uses no media ---------------
+    with tempfile.TemporaryDirectory(prefix="articles-selftest-") as tmp_name:
+        tmp = Path(tmp_name)
+        content, out = tmp / "content", tmp / "out" / "articles.json"
+        content.mkdir()
+        (content / "a.md").write_text(
+            article(
+                ["hero: Animals/tiger_shark", "heroCredit: Foto"],
+                [
+                    "## Dois",
+                    "![Legenda](Animals/tiger_shark \"Crédito\")",
+                    "@video[Um vídeo](https://example.org/v.mp4)",
+                ],
+            ),
+            encoding="utf-8",
+        )
+        rc, log = run(content, out)
+        eq(rc, 0, f"media-free corpus builds ({log.strip()})")
+        if rc == 0:
+            # The golden text is what the generator wrote BEFORE downloadable
+            # media existed, plus the two top-level keys. Any drift in an
+            # existing article's bytes fails here.
+            golden = (
+                "{\n"
+                '  "schemaVersion": 1,\n'
+                f'  "_generated": {json.dumps(GENERATED_NOTE, ensure_ascii=False)},\n'
+                f'  "mediaBaseUrl": "{MEDIA_BASE_URL}",\n'
+                '  "media": [],\n'
+                '  "articles": [\n'
+                "    {\n"
+                '      "id": "a",\n'
+                '      "title": "T",\n'
+                '      "summary": "S",\n'
+                '      "category": "C",\n'
+                '      "heroImage": "Animals/tiger_shark",\n'
+                '      "heroCredit": "Foto",\n'
+                '      "order": 1000,\n'
+                '      "wordCount": 5,\n'
+                '      "blocks": [\n'
+                "        {\n"
+                '          "type": "heading",\n'
+                '          "level": 2,\n'
+                '          "text": "Dois"\n'
+                "        },\n"
+                "        {\n"
+                '          "type": "image",\n'
+                '          "src": "Animals/tiger_shark",\n'
+                '          "caption": "Legenda",\n'
+                '          "credit": "Crédito"\n'
+                "        },\n"
+                "        {\n"
+                '          "type": "video",\n'
+                '          "url": "https://example.org/v.mp4",\n'
+                '          "title": "Um vídeo"\n'
+                "        }\n"
+                "      ]\n"
+                "    }\n"
+                "  ]\n"
+                "}\n"
+            )
+            eq(out.read_text(encoding="utf-8"), golden, "media-free output is byte-identical")
+            ok(not (content / MEDIA_LOCK_NAME).exists(), "no lock file is created when there is no media")
+            eq(run(content, out, check=True)[0], 0, "--check passes with no lock and no media folder")
+
+    # -- the lock life cycle --------------------------------------------------
+    with tempfile.TemporaryDirectory(prefix="articles-selftest-") as tmp_name:
+        tmp = Path(tmp_name)
+        content, out = tmp / "content", tmp / "out" / "articles.json"
+        media_dir, lock = content / MEDIA_DIR_NAME, content / MEDIA_LOCK_NAME
+        media_dir.mkdir(parents=True)
+        (media_dir / "README.md").write_text("not media\n", encoding="utf-8")
+        clip, capa, foto, sobra = _fake_mp4(), _fake_jpeg(1600, 900), _fake_png(2048, 10), _fake_png(8, 8)
+        (media_dir / "clip.mp4").write_bytes(clip)
+        (media_dir / "capa.jpg").write_bytes(capa)
+        (media_dir / "foto.png").write_bytes(foto)
+        (media_dir / "sobra.png").write_bytes(sobra)  # locked, referenced by nothing
+        (content / "a.md").write_text(
+            article(
+                ["hero: media/capa.jpg", "heroCredit: Foto"],
+                [
+                    "![Legenda](media/foto.png \"Crédito\")",
+                    "@video[Um vídeo](media/clip.mp4)",
+                    "@video[Só streaming](https://example.org/v.mp4)",
+                ],
+            ),
+            encoding="utf-8",
+        )
+
+        # 1. Lock creation, content-addressed objects, and what reaches the JSON.
+        rc, log = run(content, out)
+        eq(rc, 0, f"build with media succeeds ({log.strip()})")
+        if rc != 0:
+            return
+        locked = json.loads(lock.read_text(encoding="utf-8"))["media"]
+        eq(
+            locked,
+            [
+                {"id": "capa.jpg", "kind": "image", "object": f"articles/{sha(capa)[:16]}/capa.jpg", "sha256": sha(capa), "bytes": len(capa)},
+                {"id": "clip.mp4", "kind": "video", "object": f"articles/{sha(clip)[:16]}/clip.mp4", "sha256": sha(clip), "bytes": len(clip)},
+                {"id": "foto.png", "kind": "image", "object": f"articles/{sha(foto)[:16]}/foto.png", "sha256": sha(foto), "bytes": len(foto)},
+                {"id": "sobra.png", "kind": "image", "object": f"articles/{sha(sobra)[:16]}/sobra.png", "sha256": sha(sobra), "bytes": len(sobra)},
+            ],
+            "lock creation: one sorted entry per file, object = articles/<sha16>/<name>",
+        )
+        eq([list(e) for e in locked], [list(MEDIA_ENTRY_FIELDS)] * 4, "lock entry field order")
+        data = json.loads(out.read_text(encoding="utf-8"))
+        eq(list(data), ["schemaVersion", "_generated", "mediaBaseUrl", "media", "articles"], "top-level keys")
+        eq(data["schemaVersion"], 1, "schemaVersion stays 1")
+        eq(data["mediaBaseUrl"], MEDIA_BASE_URL, "mediaBaseUrl")
+        eq(data["media"], locked[:3], "media[] = referenced entries only, sorted by id (sobra.png is left out)")
+        ok("sobra.png is not referenced by any article" in log, "an unreferenced lock entry is a warning")
+        art = data["articles"][0]
+        eq(art.get("heroMedia"), "capa.jpg", "hero media is emitted as heroMedia")
+        ok("heroImage" not in art, "heroImage is omitted when the cover is downloadable")
+        eq(art.get("heroCredit"), "Foto", "heroCredit is unchanged by a downloadable cover")
+        eq(
+            art["blocks"][0],
+            {"type": "image", "caption": "Legenda", "credit": "Crédito", "media": "foto.png"},
+            "downloadable image block has `media` and no `src`",
+        )
+        eq(list(art["blocks"][0]), ["type", "caption", "credit", "media"], "`media` is the last block field")
+        eq(
+            art["blocks"][1],
+            {"type": "video", "url": MEDIA_BASE_URL + locked[1]["object"], "title": "Um vídeo", "media": "clip.mp4"},
+            "downloadable video block keeps a streamable url and adds `media`",
+        )
+        eq(list(art["blocks"][1]), ["type", "url", "title", "media"], "video block field order")
+        eq(
+            art["blocks"][2],
+            {"type": "video", "url": "https://example.org/v.mp4", "title": "Só streaming"},
+            "an https:// video is stream-only, exactly as before",
+        )
+        eq(run(content, out, check=True)[0], 0, "--check passes right after a build")
+
+        # 2. Sticky object: same sha256 -> a hand-edited `object` survives rebuilds.
+        edited = lock.read_text(encoding="utf-8").replace(
+            f"articles/{sha(clip)[:16]}/clip.mp4", "videos/already-there.mp4"
+        )
+        lock.write_text(edited, encoding="utf-8")
+        rc, log = run(content, out)
+        eq(rc, 0, f"rebuild after editing `object` ({log.strip()})")
+        eq(lock.read_text(encoding="utf-8"), edited, "sticky rule: the edited lock is left byte-identical")
+        data = json.loads(out.read_text(encoding="utf-8"))
+        eq(data["media"][1]["object"], "videos/already-there.mp4", "sticky object reaches articles.json")
+        eq(
+            data["articles"][0]["blocks"][1]["url"],
+            MEDIA_BASE_URL + "videos/already-there.mp4",
+            "the video url follows the sticky object",
+        )
+        before = snapshot(tmp)
+        rc, log = run(content, out)
+        eq((rc, snapshot(tmp)), (0, before), "a second build of an unchanged tree rewrites nothing")
+
+        # 3. --check is the gate for a stale lock, and it is write-free.
+        (media_dir / "nova.png").write_bytes(_fake_png(4, 4))
+        before = snapshot(tmp)
+        rc, log = run(content, out, check=True)
+        eq(rc, 1, "--check fails when a file in media/ is not in the lock")
+        ok("media.json does not match" in log and "nova.png" in log, f"--check names the stale lock ({log.strip()})")
+        eq(snapshot(tmp), before, "--check writes nothing, even when it fails")
+        (media_dir / "nova.png").unlink()
+
+        # 4. Changed bytes: a new sha256 recomputes `object` (the sticky path is dropped).
+        clip2 = _fake_mp4(b"second cut")
+        (media_dir / "clip.mp4").write_bytes(clip2)
+        eq(run(content, out, check=True)[0], 1, "--check fails when a media file's bytes changed")
+        rc, log = run(content, out)
+        eq(rc, 0, f"rebuild after replacing a file ({log.strip()})")
+        entry = json.loads(lock.read_text(encoding="utf-8"))["media"][1]
+        eq(
+            entry,
+            {"id": "clip.mp4", "kind": "video", "object": f"articles/{sha(clip2)[:16]}/clip.mp4", "sha256": sha(clip2), "bytes": len(clip2)},
+            "sha change: object is recomputed to a fresh content-addressed path",
+        )
+
+        # 5. No binaries at all (a fresh clone, CI): the lock is trusted as written.
+        lock.write_text(
+            lock.read_text(encoding="utf-8").replace(entry["object"], "videos/kept.mp4"),
+            encoding="utf-8",
+        )
+        eq(run(content, out)[0], 0, "rebuild with the sticky object restored")
+        shutil.rmtree(media_dir)
+        before = snapshot(tmp)
+        rc, log = run(content, out, check=True)
+        eq(rc, 0, f"--check passes on a machine without the binaries ({log.strip()})")
+        rc, log = run(content, out)
+        eq((rc, snapshot(tmp)), (0, before), "absent local files: lock and articles.json are reproduced byte for byte")
+
+    # -- errors, each naming a file (and a line where there is one) -----------
+    def errors_for(
+        md_front: List[str], body: List[str], files: Dict[str, bytes]
+    ) -> Tuple[List[str], List[str], bool]:
+        """(errors, warnings, anything written?) for one article + media files."""
+        with tempfile.TemporaryDirectory(prefix="articles-selftest-") as tmp_name:
+            tmp = Path(tmp_name)
+            content, out = tmp / "content", tmp / "out" / "articles.json"
+            (content / MEDIA_DIR_NAME).mkdir(parents=True)
+            for name, data in files.items():
+                (content / MEDIA_DIR_NAME / name).write_bytes(data)
+            (content / "a.md").write_text(article(md_front, body), encoding="utf-8")
+            rc, log = run(content, out)
+            lines = [ln.strip() for ln in log.splitlines()]
+            errors = [ln for ln in lines if ln.startswith("ERROR:")]
+            warnings = [ln for ln in lines if ln.startswith("warning:")]
+            wrote = out.exists() or (content / MEDIA_LOCK_NAME).exists()
+            eq(rc == 0, not errors, f"exit code matches the error list ({log.strip()})")
+            return errors, warnings, wrote
+
+    def one_error(errors: List[str], *needles: str, label: str) -> None:
+        if len(errors) != 1 or not all(n in errors[0] for n in needles):
+            failures.append(f"media: {label}\n      wanted ONE error containing {needles!r}\n      got: {errors!r}")
+
+    good = {"foto.png": _fake_png(10, 10), "clip.mp4": _fake_mp4()}
+
+    errors, _, wrote = errors_for([], ["Texto.", "", "![x](media/nao-existe.jpg)"], good)
+    one_error(errors, "a.md:9", "media/nao-existe.jpg", "does not resolve", label="unresolved image reference names file and line")
+    ok(not wrote, "nothing is written (no JSON, no lock) while an error stands")
+    errors, _, _ = errors_for([], ["@video[T](media/nao-existe.mp4)"], good)
+    one_error(errors, "a.md:7", "media/nao-existe.mp4", "does not resolve", label="unresolved video reference")
+    errors, _, _ = errors_for(["hero: media/nao-existe.png"], ["Texto."], good)
+    one_error(errors, "a.md:1", "hero", "does not resolve", label="unresolved hero reference")
+
+    errors, _, _ = errors_for([], ["![x](media/clip.mp4)"], good)
+    one_error(errors, "a.md:7", "is a video file where an image is expected", label="wrong kind: an .mp4 in ![]()")
+    errors, _, _ = errors_for([], ["@video[T](media/foto.png)"], good)
+    one_error(errors, "a.md:7", "is an image file where a video is expected", label="wrong kind: a photo in @video")
+    errors, _, _ = errors_for(["hero: media/clip.mp4"], ["Texto."], good)
+    one_error(errors, "a.md:1", "is a video file where an image is expected", label="wrong kind: an .mp4 as hero")
+    errors, _, _ = errors_for([], ["![x](media/foto.webp)"], good)
+    one_error(errors, "a.md:7", "is not a media reference", label="a reference with an unsupported extension")
+
+    ref = ["![x](media/foto.jpg)"]
+    errors, _, _ = errors_for([], ref, {"foto.jpg": _fake_jpeg(2049, 100)})
+    one_error(errors, "foto.jpg", "2049x100", "2048", "Resize", label="an image over 2048 px on the long edge")
+    errors, _, _ = errors_for([], ref, {"foto.jpg": _fake_jpeg(100, 2049)})
+    one_error(errors, "foto.jpg", "100x2049", label="the long edge is checked, whichever it is")
+    errors, _, _ = errors_for([], ref, {"foto.jpg": _fake_jpeg(2048, 2048)})
+    eq(errors, [], "exactly 2048 px is allowed")
+    errors, _, _ = errors_for([], ref, {"foto.jpg": b"RIFF\x00\x00\x00\x00WEBPVP8 "})
+    one_error(errors, "foto.jpg", "not a usable image", "JPEG and PNG only", label="magic bytes: a WebP named .jpg")
+    errors, _, _ = errors_for([], ref, {"foto.jpg": _fake_png(10, 10)})
+    one_error(errors, "foto.jpg", "is a PNG but is named .jpg", label="magic bytes: a PNG named .jpg")
+    errors, _, _ = errors_for([], ["Texto."], {"foto.webp": b"RIFF", "clip.mov": b"x"})
+    eq(len(errors), 2, f"unsupported extensions in media/ are errors ({errors})")
+    errors, _, _ = errors_for([], ["Texto."], {"Foto Nova.JPG": _fake_jpeg(10, 10)})
+    one_error(errors, "Foto Nova.JPG", "'foto-nova.jpg'", label="a file name that cannot be an id suggests a rename")
+
+    errors, warnings, _ = errors_for([], ref, {"foto.jpg": _fake_jpeg(10, 10, salt=b"\x00" * LARGE_IMAGE_BYTES)})
+    eq(errors, [], "an image over 1.5 MB still builds")
+    ok(len(warnings) == 1 and "MB" in warnings[0], f"…with a size warning ({warnings})")
+    errors, warnings, _ = errors_for([], ["@video[T](media/clip.mp4)"], {"clip.mp4": b"<html>404</html>"})
+    eq(errors, [], "an .mp4 without an ftyp box still builds")
+    ok(len(warnings) == 1 and "ftyp" in warnings[0], f"…with a warning ({warnings})")
+
+    # -- a hand-edited lock is validated, not trusted blindly ------------------
+    with tempfile.TemporaryDirectory(prefix="articles-selftest-") as tmp_name:
+        tmp = Path(tmp_name)
+        good_entry = {"id": "clip.mp4", "kind": "video", "object": "videos/a_b.c-d.mp4", "sha256": "0" * 64, "bytes": 1}
+        eq(media_entry_problem(good_entry), None, "a well-formed lock entry")
+        for field, value in (
+            ("object", "/videos/a.mp4"),
+            ("object", "videos/../a.mp4"),
+            ("object", "videos/a b.mp4"),
+            ("object", "https://example.org/a.mp4"),
+            ("kind", "image"),
+            ("sha256", "ABC"),
+            ("bytes", 0),
+            ("bytes", "12"),
+            ("id", "Clip.mp4"),
+        ):
+            ok(media_entry_problem({**good_entry, field: value}), f"lock entry with {field}={value!r} should be rejected")
+        ok(media_entry_problem({**good_entry, "url": "x"}), "lock entry with an unknown field should be rejected")
+        lock = tmp / MEDIA_LOCK_NAME
+        lock.write_text("{ not json", encoding="utf-8")
+        d = Diagnostics()
+        eq(load_media_lock(lock, d), {}, "a malformed lock loads as empty…")
+        ok(d.errors, "…and is a hard error, never silently discarded")
+        lock.write_text(json.dumps({"media": [good_entry, good_entry]}), encoding="utf-8")
+        d = Diagnostics()
+        load_media_lock(lock, d)
+        ok(len(d.errors) == 1 and "duplicate id" in d.errors[0], f"a duplicate lock id is an error ({d.errors})")
 
 
 def main() -> int:

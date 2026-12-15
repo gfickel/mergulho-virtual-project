@@ -145,6 +145,16 @@ namespace MergulhoVirtual.UI
 
         public bool HasHeroImage => HeroImage != null;
 
+        /// <summary>
+        /// Id of the cover when it is a DOWNLOADABLE photo rather than a bundled one —
+        /// a key for <see cref="IArticleMedia"/>, never rendered; null otherwise. When
+        /// set it is the cover (it wins over <see cref="HeroImage"/>): the screen draws
+        /// the photo if it is on the phone and a placeholder in the hero's slot if not.
+        /// </summary>
+        public string HeroMedia => Current != null && Current.HasHeroMedia ? Current.HeroMedia : null;
+
+        public bool HasHeroMedia => HeroMedia != null;
+
         /// <summary>Attribution for the hero photo, verbatim. A <b>licence condition</b>
         /// wherever the photo is shown, so it is never dimmed and never shortened; null
         /// when the photo needs none.</summary>

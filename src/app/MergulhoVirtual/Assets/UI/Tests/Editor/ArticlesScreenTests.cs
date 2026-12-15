@@ -56,6 +56,7 @@ namespace MergulhoVirtual.UI.Tests
             }
 
             public bool IsAvailable => Available;
+            public IReadOnlyList<ArticleMediaEntry> Media => Array.Empty<ArticleMediaEntry>();
         }
 
         static ArticleSummary Summary(

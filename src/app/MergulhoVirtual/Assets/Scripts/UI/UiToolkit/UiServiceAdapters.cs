@@ -12,7 +12,7 @@ using UnityEngine;
 /// layer's ConditionsData/TideData/BeachInfo — keep the mapping here, not in
 /// the ViewModels.
 /// </summary>
-public static class UiServiceAdapters
+public static partial class UiServiceAdapters
 {
     public sealed class BeachCatalogAdapter : IBeachCatalog
     {
@@ -92,6 +92,10 @@ public static class UiServiceAdapters
         public Article Find(string id) => ArticleLibrary.Find(id);
 
         public bool IsAvailable => ArticleLibrary.IsAvailable;
+
+        /// <summary>The downloadable files the library references — what
+        /// <see cref="ArticleMediaAdapter"/> is constructed over.</summary>
+        public IReadOnlyList<ArticleMediaEntry> Media => ArticleLibrary.Media();
     }
 
     /// <summary>

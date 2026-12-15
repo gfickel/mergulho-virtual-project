@@ -24,7 +24,7 @@ DISPLAY   ?= :1
 
 .PHONY: help ssh logs status restart deploy release health indexes backend-debug \
         ds-tokens ds-icons ds-setup ds-test ds-test-play ds-shots ds-compile ui-setup ui-beaches-setup \
-        articles articles-check print-models \
+        articles articles-check articles-publish articles-media-check print-models \
         apk apk-sideload apk-install apk-run apk-log apk-token device win-build
 
 help: ## List available targets
@@ -161,12 +161,29 @@ ds-shots: ## Render the UI Toolkit screens + DS gallery to PNGs in .shots/ (head
 # reimport articles.json (and any photo installed into Assets/Resources/Articles/)
 # the next time the editor has focus. An unchanged corpus rewrites nothing at all,
 # so a no-op build causes no reimport either. Stdlib only, no venv.
+#
+# Downloadable media (photos/videos the app fetches AFTER install): the binaries
+# sit git-ignored in content/articles/media/ and live in the public bucket; the
+# committed record is the lock content/articles/media.json. `articles` hashes
+# whatever files are present and updates the lock; `articles-check` fails if it
+# would change. BOTH STAY OFFLINE — the two network targets are separate, below.
 
 articles: ## Build Assets/Resources/articles.json from content/articles/*.md (VERBOSE=1 for block counts)
 	@python3 tools/build_articles.py $(if $(VERBOSE),--verbose,)
 
 articles-check: ## Validate content/articles/*.md without writing anything (CI / pre-commit)
 	@python3 tools/build_articles.py --check
+
+# NETWORK. Uploads with gcloud (never overwrites, never deletes), then runs the
+# same HTTP verification as articles-media-check. Run `make articles` first.
+articles-publish: ## Upload new article media to the bucket, then verify every referenced file (DRY_RUN=1 to preview)
+	@python3 tools/articles_media.py publish $(if $(DRY_RUN),--dry-run,)
+
+# NETWORK, read-only: one HTTP HEAD per file listed in articles.json — 200 and a
+# matching Content-Length. No gcloud, no credentials, no writes. Run before a
+# release build: an APK must not point at an object that is not there.
+articles-media-check: ## HEAD-check that every downloadable article file is in the bucket with the right size (pre-release gate)
+	@python3 tools/articles_media.py check
 
 # Reads the shark FBXs straight from Assets/Models with Blender (not Unity), so
 # the editor can stay open. Fails if any written STL/3MF is not watertight.

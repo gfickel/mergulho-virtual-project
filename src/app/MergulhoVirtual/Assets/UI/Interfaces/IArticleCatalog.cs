@@ -82,6 +82,58 @@ namespace MergulhoVirtual.UI
         Error,
     }
 
+    /// <summary>What a downloadable file is. Decides which blocks may point at it:
+    /// an image block or a cover at an <see cref="Image"/>, a video block at a
+    /// <see cref="Video"/>.</summary>
+    public enum ArticleMediaKind
+    {
+        Image = 0,
+        Video,
+    }
+
+    /// <summary>
+    /// One downloadable file of the article library — the engine-free mirror of a
+    /// <c>media[]</c> entry at the top of <c>Assets/Resources/articles.json</c>.
+    ///
+    /// <para><b>The article TEXT ships in the build; these do not.</b> A photo or a
+    /// clip listed here is fetched after install, and only when the user asks (see
+    /// <see cref="IArticleMedia"/>). There is no remote manifest: the file the app
+    /// was built with is the whole truth about what exists, how big it is and what
+    /// its bytes must hash to — so a media change is an app release, exactly as a
+    /// text change is.</para>
+    ///
+    /// <para>Every entry the loader admits is complete: a malformed one (no id, an
+    /// unknown kind, a hash that is not 64 hex digits, no size) is logged and
+    /// dropped, and anything that pointed at it behaves as if it pointed at
+    /// nothing.</para>
+    /// </summary>
+    public sealed class ArticleMediaEntry
+    {
+        /// <summary>The key blocks and covers reference ("tubarao-limao.mp4"). A
+        /// lookup key, never rendered.</summary>
+        public string Id;
+
+        public ArticleMediaKind Kind;
+
+        /// <summary>Absolute HTTPS download URL — <c>mediaBaseUrl + object</c>,
+        /// joined by the loader. A plain unauthenticated GET that honours
+        /// <c>Range</c>.</summary>
+        public string Url;
+
+        /// <summary>SHA-256 of the file, 64 lowercase hex digits. Both the integrity
+        /// check and the name the file is stored under on the phone, so a changed
+        /// file is a different file rather than a stale one.</summary>
+        public string Sha256;
+
+        /// <summary>Exact size in bytes; always &gt; 0.</summary>
+        public long Bytes;
+
+        /// <summary>The file's extension with its dot, lowercase (".mp4", ".jpg"),
+        /// taken from the object name; empty when it has none. Kept because a video
+        /// decoder may pick its demuxer by it.</summary>
+        public string Extension;
+    }
+
     /// <summary>
     /// One block of an article body — the engine-free mirror of a <c>blocks[]</c>
     /// entry in <c>Assets/Resources/articles.json</c>.
@@ -154,6 +206,20 @@ namespace MergulhoVirtual.UI
         /// </summary>
         public string Src;
 
+        /// <summary>
+        /// Id of the <see cref="ArticleMediaEntry"/> this block shows, for an
+        /// <see cref="ArticleBlockKind.Image"/> (which then has no <see cref="Src"/>)
+        /// or an <see cref="ArticleBlockKind.Video"/> (which still has its
+        /// <see cref="Url"/>, for streaming). A lookup key for
+        /// <see cref="IArticleMedia"/>, never rendered.
+        ///
+        /// <para><b>Null when the id named no entry of the right kind</b> — the
+        /// loader clears it, so nothing downstream has to re-check the table: an
+        /// image block is then not renderable at all, and a video block is simply
+        /// stream-only.</para>
+        /// </summary>
+        public string Media;
+
         /// <summary>Visible caption under an image. Optional — a decorative image
         /// carries none, and the screen then draws no caption line.</summary>
         public string Caption;
@@ -190,6 +256,7 @@ namespace MergulhoVirtual.UI
         public bool HasItems => Items != null && Items.Count > 0;
         public bool HasAttribution => !string.IsNullOrWhiteSpace(Attribution);
         public bool HasSrc => !string.IsNullOrWhiteSpace(Src);
+        public bool HasMedia => !string.IsNullOrWhiteSpace(Media);
         public bool HasCaption => !string.IsNullOrWhiteSpace(Caption);
         public bool HasCredit => !string.IsNullOrWhiteSpace(Credit);
         public bool HasUrl => !string.IsNullOrWhiteSpace(Url);
@@ -202,7 +269,10 @@ namespace MergulhoVirtual.UI
         /// kind needs. Everything else is dropped rather than drawn: an unknown kind
         /// (a newer content file — see <see cref="ArticleBlockKind.Unknown"/>), a
         /// paragraph whose text is blank, a bullet list with no rows, an image with
-        /// no <see cref="Src"/>, a species reference with no key.
+        /// neither a <see cref="Src"/> nor a <see cref="Media"/>, a species reference
+        /// with no key. (A downloadable image that is not on the phone yet IS
+        /// renderable — as a placeholder; that is the screen's business, not a data
+        /// question.)
         ///
         /// <para>Keeping the test here rather than in a screen is deliberate: it is
         /// data-shaped, it is unit-testable with no panel, and there is exactly one
@@ -224,7 +294,7 @@ namespace MergulhoVirtual.UI
                     case ArticleBlockKind.NumberedList:
                         return HasItems;
                     case ArticleBlockKind.Image:
-                        return HasSrc;
+                        return HasSrc || HasMedia;
                     case ArticleBlockKind.Video:
                         return HasUrl;
                     case ArticleBlockKind.SpeciesRef:
@@ -287,8 +357,17 @@ namespace MergulhoVirtual.UI
         /// draws a text-only card.</summary>
         public string HeroImage;
 
-        /// <summary>Attribution for <see cref="HeroImage"/>. A licence condition
-        /// wherever the photo is shown; never dimmed.</summary>
+        /// <summary>
+        /// Id of the downloadable cover (an <see cref="ArticleMediaKind.Image"/>
+        /// entry), when the cover is not bundled — <see cref="HeroImage"/> is then
+        /// absent. Null when the article has none, or named an entry the loader does
+        /// not have. Wins over <see cref="HeroImage"/> should a file carry both.
+        /// </summary>
+        public string HeroMedia;
+
+        /// <summary>Attribution for the cover — <see cref="HeroImage"/> or
+        /// <see cref="HeroMedia"/>. A licence condition wherever the photo is shown;
+        /// never dimmed.</summary>
         public string HeroCredit;
 
         /// <summary>
@@ -323,6 +402,7 @@ namespace MergulhoVirtual.UI
         public bool HasSummary => !string.IsNullOrWhiteSpace(Summary);
         public bool HasCategory => !string.IsNullOrWhiteSpace(Category);
         public bool HasHeroImage => !string.IsNullOrWhiteSpace(HeroImage);
+        public bool HasHeroMedia => !string.IsNullOrWhiteSpace(HeroMedia);
         public bool HasHeroCredit => !string.IsNullOrWhiteSpace(HeroCredit);
         public bool HasUpdated => Updated.HasValue;
         public bool HasWordCount => WordCount > 0;
@@ -358,6 +438,9 @@ namespace MergulhoVirtual.UI
         /// <inheritdoc cref="ArticleSummary.HeroImage"/>
         public string HeroImage;
 
+        /// <inheritdoc cref="ArticleSummary.HeroMedia"/>
+        public string HeroMedia;
+
         /// <inheritdoc cref="ArticleSummary.HeroCredit"/>
         public string HeroCredit;
 
@@ -386,6 +469,7 @@ namespace MergulhoVirtual.UI
         public bool HasSummary => !string.IsNullOrWhiteSpace(Summary);
         public bool HasCategory => !string.IsNullOrWhiteSpace(Category);
         public bool HasHeroImage => !string.IsNullOrWhiteSpace(HeroImage);
+        public bool HasHeroMedia => !string.IsNullOrWhiteSpace(HeroMedia);
         public bool HasHeroCredit => !string.IsNullOrWhiteSpace(HeroCredit);
         public bool HasUpdated => Updated.HasValue;
         public bool HasWordCount => WordCount > 0;
@@ -406,6 +490,7 @@ namespace MergulhoVirtual.UI
                 Summary = summary.Summary,
                 Category = summary.Category,
                 HeroImage = summary.HeroImage,
+                HeroMedia = summary.HeroMedia,
                 HeroCredit = summary.HeroCredit,
                 Order = summary.Order,
                 Updated = summary.Updated,
@@ -424,6 +509,7 @@ namespace MergulhoVirtual.UI
             Summary = Summary,
             Category = Category,
             HeroImage = HeroImage,
+            HeroMedia = HeroMedia,
             HeroCredit = HeroCredit,
             Order = Order,
             Updated = Updated,
@@ -470,5 +556,13 @@ namespace MergulhoVirtual.UI
         /// <see cref="StateViewCopy"/>).
         /// </summary>
         bool IsAvailable { get; }
+
+        /// <summary>
+        /// Every downloadable file the library references, in file order. Never
+        /// null; empty for a library with no downloadable media, which is a normal
+        /// one. What <see cref="IArticleMedia"/> is built over — screens do not read
+        /// it, they ask that service about an id.
+        /// </summary>
+        IReadOnlyList<ArticleMediaEntry> Media { get; }
     }
 }

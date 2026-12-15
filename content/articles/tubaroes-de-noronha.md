@@ -38,7 +38,7 @@ Arraste com **um dedo** para girar o animal e use **dois dedos** para aproximar 
 
 > [!info] Os modelos servem para dar noção de forma e de proporção. Eles não são um guia de identificação — a silhueta de um modelo tridimensional e a de um animal visto de relance na água são coisas diferentes.
 
-@video[Tubarão-limão em ação](https://storage.googleapis.com/conteudos-educacionais/videos/reelsvideo.io_1780764982422.mp4)
+@video[Tubarão-limão em ação](media/tubarao-limao.mp4)
 
 ![Um tubarão-martelo fotografado em mar aberto.](Animals/hammerhead "Foto: Albert kok / CC BY-SA 4.0 (Wikimedia Commons)")
 

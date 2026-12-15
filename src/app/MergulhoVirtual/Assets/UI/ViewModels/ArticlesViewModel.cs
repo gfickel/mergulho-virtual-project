@@ -30,6 +30,14 @@ namespace MergulhoVirtual.UI
         /// extension; null means the card is text-only.</summary>
         public readonly string HeroImage;
 
+        /// <summary>
+        /// Id of the cover when it is a DOWNLOADABLE photo rather than a bundled one —
+        /// a key for <see cref="IArticleMedia"/>, never rendered. Null otherwise. When
+        /// set it is the cover (it wins over <see cref="HeroImage"/>), and the card
+        /// draws the photo if it is on the phone and an icon placeholder if not.
+        /// </summary>
+        public readonly string HeroMedia;
+
         /// <summary>Attribution for the cover photo — a licence condition, so the card
         /// shows it wherever it shows the photo. Null when the photo needs none.</summary>
         public readonly string HeroCreditText;
@@ -56,6 +64,7 @@ namespace MergulhoVirtual.UI
             SummaryText = summary != null && summary.HasSummary ? summary.Summary : null;
             CategoryText = ArticleFormatter.CategoryHeading(summary?.Category);
             HeroImage = summary != null && summary.HasHeroImage ? summary.HeroImage : null;
+            HeroMedia = summary != null && summary.HasHeroMedia ? summary.HeroMedia : null;
             HeroCreditText = ArticleFormatter.Credit(summary?.HeroCredit);
             ReadingTimeText = ArticleFormatter.ReadingTime(summary?.WordCount ?? 0);
             MetaText = ArticleFormatter.MetaLine(ReadingTimeText, CategoryText);
@@ -64,6 +73,7 @@ namespace MergulhoVirtual.UI
         public bool HasSummary => SummaryText != null;
         public bool HasCategory => CategoryText != null;
         public bool HasHeroImage => HeroImage != null;
+        public bool HasHeroMedia => HeroMedia != null;
         public bool HasHeroCredit => HeroCreditText != null;
         public bool HasReadingTime => ReadingTimeText != null;
         public bool HasMeta => MetaText != null;

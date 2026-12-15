@@ -351,6 +351,198 @@ namespace MergulhoVirtual.UI
         /// state, since Unity cannot decode H.264 there.</summary>
         public const string VideoErrorText = SpeciesMediaFormatter.ErrorText;
 
+        // ---- Downloadable media (photos and videos fetched after install) ---
+        //
+        // ⚠ ALL INVENTED COPY: there is no Figma frame for the download card or for a
+        // placeholder, so every string in this section is a first draft that wants a
+        // designer's (and a pt-BR editor's) eyes. Each is a one-liner to change.
+        //
+        // Two things here are decisions rather than wording, and should survive a
+        // rewrite: the SIZE is in the label of everything that starts the download —
+        // one tap fetches the whole library, on what is very likely mobile data on an
+        // island — and "waiting for network" never offers a button, because there is
+        // nothing to press: the queue resumes by itself.
+
+        /// <summary>Bytes per "MB" below. <b>Binary (1024²), not decimal</b>: it is
+        /// what a file manager shows for the same file, and the difference (4.9 %)
+        /// only ever makes the stated download look slightly smaller than a carrier
+        /// would bill it — said here so nobody "fixes" one without the other.</summary>
+        const long BytesPerMegabyte = 1024L * 1024L;
+
+        const long BytesPerKilobyte = 1024L;
+        const long BytesPerGigabyte = 1024L * 1024L * 1024L;
+
+        /// <summary>
+        /// A byte count as a person reads it: "850 KB", "2,8 MB", "120 MB", "1,2 GB".
+        /// <b>pt-BR decimal comma, written by hand</b> — the repo formats against the
+        /// invariant culture everywhere because IL2CPP can strip culture data (see
+        /// <see cref="MonthNames"/>), so the comma is a character here, not a
+        /// <c>CultureInfo</c>.
+        ///
+        /// <para>One decimal only under 10 of a unit, and never ",0": "2,8 MB" carries
+        /// information, "120,3 MB" and "3,0 MB" do not. Anything under 1 KB — including
+        /// zero and a negative count — is "0 KB" rather than a row of digits nobody
+        /// asked for.</para>
+        /// </summary>
+        public static string FileSize(long bytes)
+        {
+            if (bytes < BytesPerKilobyte) return "0 KB";
+            if (bytes < BytesPerMegabyte)
+            {
+                // Whole kilobytes; 1023.6 KB must not print as "1024 KB".
+                long kb = (bytes + BytesPerKilobyte / 2) / BytesPerKilobyte;
+                if (kb < 1024) return kb.ToString(CultureInfo.InvariantCulture) + " KB";
+            }
+            if (bytes < BytesPerGigabyte)
+            {
+                string mb = Scaled(bytes, BytesPerMegabyte, 1024);
+                if (mb != null) return mb + " MB";
+            }
+            return Scaled(bytes, BytesPerGigabyte, long.MaxValue) + " GB";
+        }
+
+        /// <summary>
+        /// <paramref name="bytes"/> in <paramref name="unit"/>s: one decimal under 10,
+        /// whole above. Null when rounding carried the value to
+        /// <paramref name="limit"/>, i.e. it belongs to the next unit up.
+        /// </summary>
+        static string Scaled(long bytes, long unit, long limit)
+        {
+            long tenths = (bytes * 10 + unit / 2) / unit;
+            if (tenths < 100)
+            {
+                long whole = tenths / 10;
+                long tenth = tenths % 10;
+                return tenth == 0
+                    ? whole.ToString(CultureInfo.InvariantCulture)
+                    : whole.ToString(CultureInfo.InvariantCulture) + "," +
+                      tenth.ToString(CultureInfo.InvariantCulture);
+            }
+            long rounded = (bytes + unit / 2) / unit;
+            return rounded >= limit ? null : rounded.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>"34 MB de 120 MB" — how much of the download is on the phone.</summary>
+        public static string DownloadProgress(long downloadedBytes, long totalBytes) =>
+            FileSize(downloadedBytes) + " de " + FileSize(totalBytes);
+
+        /// <summary>
+        /// Headline of the index's download card, per state. Null for
+        /// <see cref="ArticleMediaState.NothingToDownload"/>, where the card is not
+        /// drawn. For <see cref="ArticleMediaState.Complete"/> it is the whole of the
+        /// quiet confirmation line that replaces the card.
+        /// </summary>
+        public static string DownloadTitle(ArticleMediaState state)
+        {
+            switch (state)
+            {
+                case ArticleMediaState.NotStarted: return "Fotos e vídeos";
+                case ArticleMediaState.Downloading: return "Baixando fotos e vídeos";
+                case ArticleMediaState.WaitingForNetwork: return "Aguardando conexão";
+                case ArticleMediaState.Incomplete: return "Download incompleto";
+                case ArticleMediaState.Complete: return "Fotos e vídeos baixados";
+                default: return null;
+            }
+        }
+
+        /// <summary>
+        /// The card's supporting line, or null when the state has none — while
+        /// downloading, the progress line says everything there is to say.
+        /// </summary>
+        public static string DownloadBody(ArticleMediaStatus status)
+        {
+            switch (status.State)
+            {
+                case ArticleMediaState.NotStarted:
+                    return "Baixe para ver as fotos e assistir aos vídeos mesmo sem internet.";
+                case ArticleMediaState.WaitingForNetwork:
+                    return "O download continua sozinho quando a internet voltar.";
+                case ArticleMediaState.Incomplete:
+                    return "Alguns arquivos não foram baixados. Faltam " +
+                           FileSize(status.RemainingBytes) + ".";
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>
+        /// The card's button: "Baixar (120 MB)" before a download, "Tentar de novo"
+        /// after one was given up on, and <b>null — no button — in every other
+        /// state</b>. While downloading or waiting for the network there is nothing a
+        /// tap could usefully do: the jobs are queued and resume by themselves, and a
+        /// button that changes nothing is a lie the user pays for (the same rule as
+        /// <see cref="StateActionLabel"/>).
+        ///
+        /// <para>The size is what is still MISSING, not the library's total, so after
+        /// an update that added one photo it reads "Baixar (2,8 MB)".</para>
+        /// </summary>
+        public static string DownloadActionLabel(ArticleMediaStatus status)
+        {
+            switch (status.State)
+            {
+                case ArticleMediaState.NotStarted:
+                    return "Baixar (" + FileSize(status.RemainingBytes) + ")";
+                case ArticleMediaState.Incomplete:
+                    return SpeciesMediaFormatter.RetryLabel;
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>"34 MB de 120 MB" while a download is queued (running or waiting
+        /// for the network); null otherwise, which hides the bar with it.</summary>
+        public static string DownloadProgressText(ArticleMediaStatus status) =>
+            status.IsActive ? DownloadProgress(status.DownloadedBytes, status.TotalBytes) : null;
+
+        /// <summary>Material Symbols name for the card (and the confirmation line),
+        /// paired with <see cref="DownloadTitle"/> at the source so the mark and the
+        /// words cannot disagree. Every name is already in the subset font.</summary>
+        public static string DownloadIcon(ArticleMediaState state)
+        {
+            switch (state)
+            {
+                case ArticleMediaState.WaitingForNetwork: return "wifi_off";
+                case ArticleMediaState.Incomplete: return "error";
+                case ArticleMediaState.Complete: return "check_circle";
+                default: return "download";
+            }
+        }
+
+        /// <summary>
+        /// The line on a photo's placeholder — the tile standing where a photo that is
+        /// not on the phone yet will be. "Toque para baixar (120 MB)" when a tap would
+        /// start the download (which fetches EVERYTHING, hence the size), the running
+        /// figure while it is under way, and the connection line while it is held.
+        /// Null when no placeholder should exist at all.
+        /// </summary>
+        public static string MediaPlaceholderLabel(ArticleMediaStatus status)
+        {
+            switch (status.State)
+            {
+                case ArticleMediaState.NotStarted:
+                case ArticleMediaState.Incomplete:
+                    return "Toque para baixar (" + FileSize(status.RemainingBytes) + ")";
+                case ArticleMediaState.Downloading:
+                    return "Baixando… " + DownloadProgress(status.DownloadedBytes, status.TotalBytes);
+                case ArticleMediaState.WaitingForNetwork:
+                    return "Aguardando conexão";
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>The placeholder's glyph: a picture while it is only an offer, the
+        /// download mark once it is coming, the no-signal mark while it is held.</summary>
+        public static string MediaPlaceholderIcon(ArticleMediaState state)
+        {
+            switch (state)
+            {
+                case ArticleMediaState.Downloading: return "download";
+                case ArticleMediaState.WaitingForNetwork: return "wifi_off";
+                default: return "image";
+            }
+        }
+
         // ---- Cross-references -----------------------------------------------
 
         /// <summary>

@@ -571,6 +571,221 @@ public class ArticleLibraryTests
         }
     }
 
+    // ---- Downloadable media ---------------------------------------------------
+    //
+    // The same contract as the rest of the file: a malformed entry is dropped with ONE
+    // aggregated warning, never thrown — and anything that pointed at it degrades to
+    // "no image" (or, for a video, "stream only"). In-memory JSON throughout; the
+    // committed articles.json changes whenever somebody edits an article.
+
+    const string ShaA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const string ShaB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const string ShaC = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+
+    /// <summary>A library with a media table and one article using all three places
+    /// a media id can appear: the cover, an image block and a video block.</summary>
+    static string WithMedia(
+        string media, string baseUrl = "https://storage.googleapis.com/conteudos-educacionais/",
+        string hero = "capa.jpg", string imageMedia = "foto.png", string videoMedia = "clipe.mp4")
+    {
+        string heroField = hero == null ? "" : "\"heroMedia\":\"" + hero + "\",";
+        string baseField = baseUrl == null ? "" : "\"mediaBaseUrl\":\"" + baseUrl + "\",";
+        return "{\"schemaVersion\":1," + baseField + "\"media\":[" + media + "],\"articles\":[{" +
+               "\"id\":\"a\",\"title\":\"Um\",\"summary\":\"Resumo.\",\"category\":\"Espécies\"," +
+               heroField + "\"heroCredit\":\"Foto: Autor / CC BY 4.0\",\"order\":10,\"wordCount\":400,\"blocks\":[" +
+               "{\"type\":\"image\",\"media\":\"" + imageMedia + "\",\"caption\":\"Legenda\",\"credit\":\"Foto: Autor\"}," +
+               "{\"type\":\"video\",\"url\":\"https://storage.googleapis.com/conteudos-educacionais/videos/x.mp4\"," +
+               "\"title\":\"Clipe\",\"media\":\"" + videoMedia + "\"}" +
+               "]}]}";
+    }
+
+    static string MediaEntry(string id, string kind, string path, string sha, long bytes) =>
+        "{\"id\":\"" + id + "\",\"kind\":\"" + kind + "\",\"object\":\"" + path + "\",\"sha256\":\"" + sha +
+        "\",\"bytes\":" + bytes + "}";
+
+    static readonly string ThreeEntries =
+        MediaEntry("capa.jpg", "image", "images/capa.jpg", ShaA, 1500000) + "," +
+        MediaEntry("foto.png", "image", "images/foto.PNG", ShaB.ToUpperInvariant(), 800000) + "," +
+        MediaEntry("clipe.mp4", "video", "videos/x.mp4", ShaC, 2921398);
+
+    [Test]
+    public void TheMediaTableParsesIntoCompleteEntries()
+    {
+        var result = ArticleLibrary.ParseForTests(WithMedia(ThreeEntries));
+
+        Assert.AreEqual(3, result.Media.Count);
+
+        var cover = result.Media[0];
+        Assert.AreEqual("capa.jpg", cover.Id);
+        Assert.AreEqual(ArticleMediaKind.Image, cover.Kind);
+        Assert.AreEqual("https://storage.googleapis.com/conteudos-educacionais/images/capa.jpg", cover.Url,
+            "the download URL is mediaBaseUrl + object");
+        Assert.AreEqual(ShaA, cover.Sha256);
+        Assert.AreEqual(1500000L, cover.Bytes);
+        Assert.AreEqual(".jpg", cover.Extension);
+
+        var photo = result.Media[1];
+        Assert.AreEqual(ShaB, photo.Sha256, "lowercased: the hash is also the file name on disk");
+        Assert.AreEqual(".png", photo.Extension, "and so is the extension");
+
+        var clip = result.Media[2];
+        Assert.AreEqual(ArticleMediaKind.Video, clip.Kind);
+        Assert.AreEqual(2921398L, clip.Bytes);
+        Assert.AreEqual(".mp4", clip.Extension);
+    }
+
+    [Test]
+    public void ACoverAnImageBlockAndAVideoBlockCarryTheirMediaIds()
+    {
+        var result = ArticleLibrary.ParseForTests(WithMedia(ThreeEntries));
+        var article = result.Find("a");
+
+        Assert.AreEqual("capa.jpg", article.HeroMedia);
+        Assert.AreEqual("capa.jpg", result.Summaries[0].HeroMedia, "the index row carries it too");
+        Assert.IsFalse(article.HasHeroImage, "a downloadable cover has no bundled path");
+        Assert.IsTrue(article.HasHeroCredit);
+
+        var image = article.Blocks[0];
+        Assert.AreEqual(ArticleBlockKind.Image, image.Kind);
+        Assert.AreEqual("foto.png", image.Media);
+        Assert.IsFalse(image.HasSrc, "a downloadable image block has no src");
+        Assert.IsTrue(image.IsRenderable, "it renders — as a placeholder until the file is on the phone");
+        Assert.AreEqual("Legenda", image.Caption);
+
+        var video = article.Blocks[1];
+        Assert.AreEqual("clipe.mp4", video.Media);
+        Assert.IsTrue(video.HasUrl, "the stream URL is still there for a clip nobody downloaded");
+        Assert.IsTrue(video.IsRenderable);
+    }
+
+    [Test]
+    public void AFileWithNoMediaTableIsALibraryWithNothingToDownload()
+    {
+        var result = ArticleLibrary.ParseForTests(AllTenKinds);
+
+        Assert.IsTrue(result.IsAvailable);
+        Assert.IsNotNull(result.Media);
+        Assert.AreEqual(0, result.Media.Count);
+        var article = result.Find("tubaroes-de-noronha");
+        Assert.IsFalse(article.HasHeroMedia);
+        foreach (var block in article.Blocks) Assert.IsFalse(block.HasMedia);
+    }
+
+    [Test]
+    public void AMissingTrailingSlashOnTheBaseUrlIsSupplied()
+    {
+        var result = ArticleLibrary.ParseForTests(
+            WithMedia(ThreeEntries, baseUrl: "https://example.com/bucket"));
+
+        Assert.AreEqual("https://example.com/bucket/images/capa.jpg", result.Media[0].Url);
+    }
+
+    [Test]
+    public void MalformedMediaEntriesAreDroppedWithOneWarningAndTheRestSurvive()
+    {
+        string media =
+            MediaEntry("", "image", "images/semid.jpg", ShaA, 10) + "," +                 // no id
+            MediaEntry("gif.gif", "animation", "images/x.gif", ShaA, 10) + "," +          // unknown kind
+            MediaEntry("curto.jpg", "image", "images/curto.jpg", "abc123", 10) + "," +    // not a sha256
+            MediaEntry("naohex.jpg", "image", "images/n.jpg", ShaA.Replace('a', 'z'), 10) + "," +
+            MediaEntry("vazio.jpg", "image", "images/vazio.jpg", ShaA, 0) + "," +         // no size
+            MediaEntry("fora.jpg", "image", "../segredo.jpg", ShaA, 10) + "," +           // escapes the bucket
+            MediaEntry("query.jpg", "image", "images/q.jpg?x=1", ShaA, 10) + "," +        // not a plain object name
+            MediaEntry("semobj.jpg", "image", "", ShaA, 10) + "," +                       // no object
+            ThreeEntries + "," +
+            MediaEntry("capa.jpg", "image", "images/outra.jpg", ShaB, 99);                // duplicate id
+        LogAssert.Expect(LogType.Warning, new Regex(@"(?s).*9 malformed.*media.*"));
+
+        var result = ArticleLibrary.ParseForTests(WithMedia(media));
+
+        Assert.IsTrue(result.IsAvailable, "a bad media entry never costs the reader the articles");
+        Assert.AreEqual(3, result.Media.Count);
+        Assert.AreEqual("https://storage.googleapis.com/conteudos-educacionais/images/capa.jpg",
+            result.Media[0].Url, "a duplicate id keeps the first entry");
+        Assert.AreEqual("capa.jpg", result.Find("a").HeroMedia);
+    }
+
+    [Test]
+    public void AReferenceToAnUnknownMediaIdBehavesAsIfItHadNoImage()
+    {
+        LogAssert.Expect(LogType.Warning, new Regex(@"(?s).*3 reference.*not in the .media. table.*"));
+
+        var result = ArticleLibrary.ParseForTests(
+            WithMedia(ThreeEntries, hero: "sumiu.jpg", imageMedia: "sumiu.png", videoMedia: "sumiu.mp4"));
+        var article = result.Find("a");
+
+        Assert.IsFalse(article.HasHeroMedia, "no cover, exactly like an article authored without one");
+        Assert.IsFalse(result.Summaries[0].HasHeroMedia);
+
+        var image = article.Blocks[0];
+        Assert.IsFalse(image.HasMedia);
+        Assert.IsFalse(image.IsRenderable, "an image block with neither a src nor a file draws nothing");
+
+        var video = article.Blocks[1];
+        Assert.IsFalse(video.HasMedia);
+        Assert.IsTrue(video.IsRenderable, "a video with no downloadable copy is stream-only, as it always was");
+    }
+
+    [Test]
+    public void AReferenceToAnEntryOfTheOtherKindIsTreatedAsUnknown()
+    {
+        LogAssert.Expect(LogType.Warning, new Regex(@"(?s).*3 reference.*not in the .media. table.*"));
+
+        // The cover and the image block point at the video; the video block at a photo.
+        var result = ArticleLibrary.ParseForTests(
+            WithMedia(ThreeEntries, hero: "clipe.mp4", imageMedia: "clipe.mp4", videoMedia: "capa.jpg"));
+        var article = result.Find("a");
+
+        Assert.IsFalse(article.HasHeroMedia, "a video cannot be decoded as a cover photo");
+        Assert.IsFalse(article.Blocks[0].HasMedia);
+        Assert.IsFalse(article.Blocks[1].HasMedia, "and a photo cannot be handed to the video player");
+        Assert.AreEqual(3, result.Media.Count, "the entries themselves are fine and stay downloadable");
+    }
+
+    [Test]
+    public void WithoutAnHttpsBaseUrlTheWholeTableIsDropped()
+    {
+        foreach (string baseUrl in new[] { null, "", "http://storage.googleapis.com/conteudos-educacionais/" })
+        {
+            LogAssert.Expect(LogType.Warning, new Regex(@"(?s).*malformed.*media.*mediaBaseUrl.*"));
+            LogAssert.Expect(LogType.Warning, new Regex(@"(?s).*3 reference.*not in the .media. table.*"));
+
+            var result = ArticleLibrary.ParseForTests(WithMedia(ThreeEntries, baseUrl: baseUrl));
+
+            Assert.IsTrue(result.IsAvailable);
+            Assert.AreEqual(0, result.Media.Count, "no entry has a URL it could be fetched from");
+            Assert.IsFalse(result.Find("a").HasHeroMedia);
+        }
+    }
+
+    [Test]
+    public void MediaOnABlockKindThatCannotShowItIsIgnored()
+    {
+        string json = "{\"schemaVersion\":1,\"mediaBaseUrl\":\"https://example.com/\",\"media\":[" +
+                      MediaEntry("capa.jpg", "image", "images/capa.jpg", ShaA, 10) +
+                      "],\"articles\":[{\"id\":\"a\",\"title\":\"Um\",\"summary\":\"R.\",\"category\":\"C\"," +
+                      "\"order\":1,\"wordCount\":10,\"blocks\":[" +
+                      "{\"type\":\"paragraph\",\"text\":\"Texto\",\"media\":\"capa.jpg\"}]}]}";
+
+        var result = ArticleLibrary.ParseForTests(json);
+
+        Assert.IsFalse(BlockOf(result, "a", 0).HasMedia);
+        Assert.IsTrue(BlockOf(result, "a", 0).IsRenderable);
+    }
+
+    [Test]
+    public void MediaKindTokensAreTheTwoTheBuildScriptWrites()
+    {
+        Assert.IsTrue(ArticleTokens.TryParseMediaKind("image", out var image));
+        Assert.AreEqual(ArticleMediaKind.Image, image);
+        Assert.IsTrue(ArticleTokens.TryParseMediaKind(" Video ", out var video));
+        Assert.AreEqual(ArticleMediaKind.Video, video);
+
+        Assert.IsFalse(ArticleTokens.TryParseMediaKind("", out _), "blank is not a kind");
+        Assert.IsFalse(ArticleTokens.TryParseMediaKind(null, out _));
+        Assert.IsFalse(ArticleTokens.TryParseMediaKind("audio", out _));
+    }
+
     // ---- Helpers ------------------------------------------------------------
 
     static string[] Ids(ArticleLibrary.ParseResult result)

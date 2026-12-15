@@ -23,8 +23,9 @@ using UnityEngine;
 /// <para><b>It never throws into a screen.</b> A missing file, malformed JSON, a
 /// schemaVersion from the future, an entry with no <c>id</c>, a duplicate <c>id</c>,
 /// a block with an unreadable <c>type</c> or <c>tone</c>, an <c>items</c> array on a
-/// block kind that has no list, an unparseable <c>updated</c> date — each is logged
-/// once and degraded. The worst case is an empty catalog with
+/// block kind that has no list, an unparseable <c>updated</c> date, a malformed
+/// <c>media</c> entry, a block or cover pointing at a media id that is not there —
+/// each is logged once and degraded. The worst case is an empty catalog with
 /// <see cref="IsAvailable"/> false, which the "Conteúdo educativo" screen renders as
 /// a state view rather than a blank page.</para>
 ///
@@ -98,6 +99,17 @@ public static class ArticleLibrary
         if (string.IsNullOrWhiteSpace(id)) return null;
         EnsureLoaded();
         return cache.Find(id);
+    }
+
+    /// <summary>
+    /// The downloadable files the library references (the top-level <c>media</c>
+    /// table), in file order. Never null; empty when the file lists none or could
+    /// not be read. Only well-formed entries are here — see <see cref="MapMedia"/>.
+    /// </summary>
+    public static IReadOnlyList<ArticleMediaEntry> Media()
+    {
+        EnsureLoaded();
+        return cache.Media;
     }
 
     /// <summary>Drops the cache so the next lookup re-reads the file (editor/tests).</summary>
@@ -184,7 +196,13 @@ public static class ArticleLibrary
         var unknownTones = new List<string>();
         var strayItems = new List<string>();
         var badDates = new List<string>();
+        var badMedia = new List<string>();
+        var danglingMedia = new List<string>();
         int skipped = 0;
+
+        // The media table first: every article below resolves its ids against it.
+        var mediaById = new Dictionary<string, ArticleMediaEntry>(StringComparer.Ordinal);
+        var media = MapMedia(file.mediaBaseUrl, file.media, mediaById, badMedia);
 
         foreach (var dto in entries)
         {
@@ -198,8 +216,9 @@ public static class ArticleLibrary
                 continue;
             }
 
-            var summary = MapSummary(id, dto, badDates);
-            var blocks = MapBlocks(id, dto.blocks, unknownTypes, unknownTones, strayItems);
+            var summary = MapSummary(id, dto, badDates, mediaById, danglingMedia);
+            var blocks = MapBlocks(id, dto.blocks, unknownTypes, unknownTones, strayItems,
+                mediaById, danglingMedia);
 
             summaries.Add(summary);
             articles[id] = Article.With(summary, blocks);
@@ -225,9 +244,17 @@ public static class ArticleLibrary
             "article(s) with an unreadable \"updated\" date — the \"Atualizado em\" line is " +
             "hidden rather than showing a guessed date. Expected ISO yyyy-MM-dd");
 
+        ReportTokens(badMedia,
+            "malformed \"media\" entr(ies) — dropped, so anything pointing at them has no " +
+            "downloadable file. Each needs an id, kind image/video, an object path, a " +
+            "64-hex-digit sha256 and a positive byte count, under an https mediaBaseUrl");
+        ReportTokens(danglingMedia,
+            "reference(s) to a media id that is not in the \"media\" table (or is of the " +
+            "other kind) — treated as no image; a video block stays stream-only");
+
         Sort(summaries);
-        Debug.Log($"{Tag} Loaded {summaries.Count} article(s).");
-        return new ParseResult(true, summaries, articles);
+        Debug.Log($"{Tag} Loaded {summaries.Count} article(s), {media.Count} downloadable file(s).");
+        return new ParseResult(true, summaries, articles, media);
     }
 
     /// <summary>
@@ -270,7 +297,148 @@ public static class ArticleLibrary
 
     // ---- Mapping ------------------------------------------------------------
 
-    static ArticleSummary MapSummary(string id, ArticleDto dto, List<string> badDates)
+    /// <summary>
+    /// The top-level <c>media</c> table. Same forgiving contract as everything else
+    /// here: a malformed entry is named in one aggregated warning and dropped, never
+    /// thrown — and "dropped" is the safe direction, because a reference to a missing
+    /// entry degrades to "no image" / "stream only", while a half-read entry would
+    /// have the app download a file it can neither verify nor name.
+    ///
+    /// <para>What an entry needs: an <c>id</c> (unique — the first one wins), a
+    /// <c>kind</c> of <c>image</c> or <c>video</c>, an <c>object</c> path, a
+    /// <c>sha256</c> of exactly 64 hex digits and <c>bytes</c> &gt; 0; and the file
+    /// needs an <c>https://</c> <c>mediaBaseUrl</c>, without which no entry has a
+    /// URL and the whole table is dropped. The hash is lowercased — it is also the
+    /// file name on disk.</para>
+    /// </summary>
+    static IReadOnlyList<ArticleMediaEntry> MapMedia(
+        string baseUrl, List<MediaDto> dtos,
+        Dictionary<string, ArticleMediaEntry> byId, List<string> badMedia)
+    {
+        if (dtos == null || dtos.Count == 0) return Array.Empty<ArticleMediaEntry>();
+
+        string root = Clean(baseUrl);
+        if (root == null || !root.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            badMedia.Add($"mediaBaseUrl=\"{baseUrl}\" ({dtos.Count} entr{(dtos.Count == 1 ? "y" : "ies")})");
+            return Array.Empty<ArticleMediaEntry>();
+        }
+        if (!root.EndsWith("/", StringComparison.Ordinal)) root += "/";
+
+        var list = new List<ArticleMediaEntry>(dtos.Count);
+        for (int i = 0; i < dtos.Count; i++)
+        {
+            var dto = dtos[i];
+            string id = Clean(dto?.id);
+            if (id == null)
+            {
+                badMedia.Add($"media[{i}] (no id)");
+                continue;
+            }
+            if (byId.ContainsKey(id))
+            {
+                badMedia.Add($"{id} (duplicate id)");
+                continue;
+            }
+            if (!ArticleTokens.TryParseMediaKind(dto.kind, out var kind))
+            {
+                badMedia.Add($"{id} (kind=\"{dto.kind}\")");
+                continue;
+            }
+            string path = Clean(dto.@object);
+            if (!IsSafeObjectPath(path))
+            {
+                badMedia.Add($"{id} (object=\"{dto.@object}\")");
+                continue;
+            }
+            string sha = Clean(dto.sha256)?.ToLowerInvariant();
+            if (!IsSha256(sha))
+            {
+                badMedia.Add($"{id} (sha256)");
+                continue;
+            }
+            if (dto.bytes <= 0)
+            {
+                badMedia.Add($"{id} (bytes={dto.bytes})");
+                continue;
+            }
+
+            var entry = new ArticleMediaEntry
+            {
+                Id = id,
+                Kind = kind,
+                Url = root + path,
+                Sha256 = sha,
+                Bytes = dto.bytes,
+                Extension = ExtensionOf(path),
+            };
+            byId[id] = entry;
+            list.Add(entry);
+        }
+        return list.Count == 0 ? (IReadOnlyList<ArticleMediaEntry>)Array.Empty<ArticleMediaEntry>() : list;
+    }
+
+    /// <summary>A relative object name that is safe to append to the base URL as
+    /// it stands: no scheme, no query, no parent segment, nothing a URL would need
+    /// escaped. The build script only ever writes names of this shape.</summary>
+    static bool IsSafeObjectPath(string path)
+    {
+        if (string.IsNullOrEmpty(path) || path[0] == '/' || path.Contains("..")) return false;
+        foreach (char c in path)
+        {
+            bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                      || c == '/' || c == '.' || c == '-' || c == '_' || c == '~';
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    static bool IsSha256(string value)
+    {
+        if (value == null || value.Length != 64) return false;
+        foreach (char c in value)
+        {
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+        }
+        return true;
+    }
+
+    /// <summary>".mp4" for "videos/tubarao.MP4"; "" when there is no usable one.
+    /// Becomes part of a file name, hence the short alphanumeric whitelist.</summary>
+    static string ExtensionOf(string path)
+    {
+        int slash = path.LastIndexOf('/');
+        int dot = path.LastIndexOf('.');
+        if (dot <= slash + 1 || dot == path.Length - 1) return "";
+        string ext = path.Substring(dot + 1).ToLowerInvariant();
+        if (ext.Length > 5) return "";
+        foreach (char c in ext)
+        {
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) return "";
+        }
+        return "." + ext;
+    }
+
+    /// <summary>
+    /// The id a block or a cover may keep: the trimmed id when the table has an
+    /// entry of the kind the caller can show, otherwise null — with the offender
+    /// noted. Resolving it HERE is what lets every consumer trust a non-null
+    /// <c>Media</c> / <c>HeroMedia</c> without consulting the table again.
+    /// </summary>
+    static string ResolveMedia(
+        string raw, ArticleMediaKind wanted, string where,
+        Dictionary<string, ArticleMediaEntry> mediaById, List<string> danglingMedia)
+    {
+        string id = Clean(raw);
+        if (id == null) return null;
+        if (mediaById.TryGetValue(id, out var entry) && entry.Kind == wanted) return id;
+        danglingMedia.Add($"{where}=\"{id}\"");
+        return null;
+    }
+
+    static ArticleSummary MapSummary(
+        string id, ArticleDto dto, List<string> badDates,
+        Dictionary<string, ArticleMediaEntry> mediaById, List<string> danglingMedia)
     {
         return new ArticleSummary
         {
@@ -279,6 +447,8 @@ public static class ArticleLibrary
             Summary = Clean(dto.summary),
             Category = Clean(dto.category),
             HeroImage = Clean(dto.heroImage),
+            HeroMedia = ResolveMedia(dto.heroMedia, ArticleMediaKind.Image, id + ".heroMedia",
+                mediaById, danglingMedia),
             HeroCredit = Clean(dto.heroCredit),
             Order = dto.order,
             Updated = ParseDate(id, dto.updated, badDates),
@@ -290,7 +460,8 @@ public static class ArticleLibrary
 
     static IReadOnlyList<ArticleBlock> MapBlocks(
         string id, List<BlockDto> dtos,
-        List<string> unknownTypes, List<string> unknownTones, List<string> strayItems)
+        List<string> unknownTypes, List<string> unknownTones, List<string> strayItems,
+        Dictionary<string, ArticleMediaEntry> mediaById, List<string> danglingMedia)
     {
         if (dtos == null || dtos.Count == 0) return Array.Empty<ArticleBlock>();
 
@@ -312,6 +483,17 @@ public static class ArticleLibrary
             if (!wantsItems && dto.items != null && dto.items.Count > 0)
                 strayItems.Add($"{id}[{i}]=\"{dto.type}\"");
 
+            // `media` means something on exactly two kinds, and a different thing on
+            // each: the photo an image block shows, the offline copy of a video
+            // block's stream. Anywhere else it is ignored, like any stray field.
+            string mediaId = null;
+            if (kind == ArticleBlockKind.Image)
+                mediaId = ResolveMedia(dto.media, ArticleMediaKind.Image, $"{id}[{i}].media",
+                    mediaById, danglingMedia);
+            else if (kind == ArticleBlockKind.Video)
+                mediaId = ResolveMedia(dto.media, ArticleMediaKind.Video, $"{id}[{i}].media",
+                    mediaById, danglingMedia);
+
             blocks.Add(new ArticleBlock
             {
                 Kind = kind,
@@ -324,6 +506,7 @@ public static class ArticleLibrary
                 Tone = tone,
                 Attribution = Clean(dto.attribution),
                 Src = Clean(dto.src),
+                Media = mediaId,
                 Caption = Clean(dto.caption),
                 Credit = Clean(dto.credit),
                 Url = Clean(dto.url),
@@ -408,16 +591,24 @@ public static class ArticleLibrary
     {
         /// <summary>A readable file with nothing in it — what every failure degrades to.</summary>
         public static readonly ParseResult Unavailable = new ParseResult(
-            false, new List<ArticleSummary>(), new Dictionary<string, Article>(StringComparer.Ordinal));
+            false, new List<ArticleSummary>(), new Dictionary<string, Article>(StringComparer.Ordinal),
+            Array.Empty<ArticleMediaEntry>());
 
         public readonly bool IsAvailable;
         public readonly IReadOnlyList<ArticleSummary> Summaries;
+
+        /// <summary>The well-formed entries of the media table, in file order.</summary>
+        public readonly IReadOnlyList<ArticleMediaEntry> Media;
+
         readonly Dictionary<string, Article> byId;
 
-        public ParseResult(bool available, List<ArticleSummary> summaries, Dictionary<string, Article> byId)
+        public ParseResult(
+            bool available, List<ArticleSummary> summaries, Dictionary<string, Article> byId,
+            IReadOnlyList<ArticleMediaEntry> media)
         {
             IsAvailable = available;
             Summaries = summaries;
+            Media = media ?? Array.Empty<ArticleMediaEntry>();
             this.byId = byId;
         }
 
@@ -435,6 +626,21 @@ public static class ArticleLibrary
     {
         public int schemaVersion;
         public List<ArticleDto> articles;
+        // Added with downloadable media; absent in a file that has none.
+        public string mediaBaseUrl;
+        public List<MediaDto> media;
+    }
+
+    /// <summary>One downloadable file. <c>object</c> is a C# keyword, hence the
+    /// <c>@</c> — the serialised name is still <c>object</c>.</summary>
+    [Serializable]
+    class MediaDto
+    {
+        public string id;
+        public string kind;
+        public string @object;
+        public string sha256;
+        public long bytes;
     }
 
     [Serializable]
@@ -445,6 +651,7 @@ public static class ArticleLibrary
         public string summary;
         public string category;
         public string heroImage;
+        public string heroMedia;
         public string heroCredit;
         public int order;
         public string updated;
@@ -479,5 +686,6 @@ public static class ArticleLibrary
         public string title;
         public string key;
         public string name;
+        public string media;
     }
 }

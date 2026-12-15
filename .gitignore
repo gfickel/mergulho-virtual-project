@@ -70,6 +70,14 @@ tools/sea_detector/*.onnx.data
 tools/trello_board.json
 tools/jira_import_state.json
 
+# Downloadable article media (photos + videos the app fetches AFTER install).
+# The binaries live in the public bucket, not in git — the plan is ~100 items /
+# ~10 GB. What IS committed is the lock file next door, content/articles/media.json
+# (id, bucket object, sha256, bytes), maintained by `make articles`. Only this
+# folder's README is tracked. See docs/articles-authoring.md "Downloadable media".
+/content/articles/media/*
+!/content/articles/media/README.md
+
 # Device logcat captures pulled during on-beach debugging sessions.
 /logcat.txt
 

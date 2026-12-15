@@ -104,6 +104,117 @@
     color: var(--md-sys-color-on-surface-variant);
 }
 
+/* ---- Download card (photos and videos fetched after install) ----
+ * The same outlined white card as an article row, so it reads as part of the list's
+ * furniture rather than as a banner: surface fill, 1px outline-variant, the 20dp
+ * content-card radius. It sits between the header and the first category, and it is
+ * NOT a tap target as a whole — only its button is — so it carries no state layer.
+ *
+ * Its pieces are toggled with `display` from code, one per state: the supporting
+ * line, the bar + "x de y", the button. They are stacked full-width rows, so a hidden
+ * one strands nothing. */
+
+.mv-conteudos__download {
+    flex-direction: column;
+    flex-shrink: 0;
+    margin-bottom: 24px;
+    padding: 16px;
+    background-color: var(--md-sys-color-surface);
+    border-width: 1px;
+    border-color: var(--md-sys-color-outline-variant);
+    border-radius: var(--md-sys-shape-corner-large-increased);
+}
+
+.mv-conteudos__download-head {
+    flex-direction: row;
+    /* flex-start: the glyph stays beside the headline when the supporting line wraps. */
+    align-items: flex-start;
+}
+
+/* Amber `secondary`, the same accent the header glyph and the bullet markers use.
+ * The two modifiers below change ONLY this colour: muted while the queue is held by
+ * the connection (nothing is wrong, nothing is happening), `error` after a download
+ * was given up on. */
+.mv-conteudos__download-icon {
+    font-size: 24px;
+    flex-shrink: 0;
+    margin-right: 12px;
+    color: var(--md-sys-color-secondary);
+}
+
+.mv-conteudos__download--waiting .mv-conteudos__download-icon {
+    color: var(--md-sys-color-on-surface-variant);
+}
+
+.mv-conteudos__download--failed .mv-conteudos__download-icon {
+    color: var(--md-sys-color-error);
+}
+
+/* The only flexible child of the head row, so its labels wrap instead of pushing the
+ * glyph — the flex-row footgun needs two competing labels and there is one column. */
+.mv-conteudos__download-text {
+    flex-direction: column;
+    flex-grow: 1;
+    flex-shrink: 1;
+    /* Centres a lone headline against the 24dp glyph (the downloading state has no
+     * supporting line); with two lines the column is taller than the glyph and this
+     * does nothing. */
+    min-height: 24px;
+    justify-content: center;
+}
+
+.mv-conteudos__download-title {
+    white-space: normal;
+    color: var(--md-sys-color-primary);
+}
+
+.mv-conteudos__download-body {
+    margin-top: 4px;
+    white-space: normal;
+    color: var(--md-sys-color-on-surface-variant);
+}
+
+/* MdLinearProgress is the 4dp track and stretches to this column's width. */
+.mv-conteudos__download-progress {
+    flex-direction: column;
+    margin-top: 16px;
+}
+
+.mv-conteudos__download-progress-label {
+    margin-top: 8px;
+    white-space: normal;
+    color: var(--md-sys-color-on-surface-variant);
+}
+
+/* MdButton is `align-self: flex-start` by its own sheet, which is what is wanted
+ * here: a hug-width button on the text column's left edge, under the words it acts
+ * on. Its 48dp touch root already supplies 4dp of air around the 40dp pill, hence 8
+ * and not 12 above it. */
+.mv-conteudos__download-action {
+    margin-top: 8px;
+}
+
+/* Everything is on the phone: one muted line where the card was. */
+.mv-conteudos__download-done {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+    margin-bottom: 20px;
+}
+
+.mv-conteudos__download-done-icon {
+    font-size: 16px;
+    flex-shrink: 0;
+    margin-right: 6px;
+    color: var(--md-sys-color-success);
+}
+
+.mv-conteudos__download-done-label {
+    flex-shrink: 1;
+    white-space: normal;
+    color: var(--md-sys-color-on-surface-variant);
+}
+
 /* ---- Category groups ---- */
 
 .mv-conteudos__groups {
@@ -162,6 +273,25 @@
     top: 0;
     right: 0;
     bottom: 0;
+}
+
+/* A downloadable cover that is not on the phone yet: one glyph centred in the media
+ * well, which already paints the `surface-container-high` behind it. No label — the
+ * card's own headline is right below, and the words belong to the download card at
+ * the top of this screen. */
+.mv-conteudos__card-placeholder {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    align-items: center;
+    justify-content: center;
+}
+
+.mv-conteudos__card-placeholder-icon {
+    font-size: 40px;
+    color: var(--md-sys-color-on-surface-variant);
 }
 
 .mv-conteudos__card-body {

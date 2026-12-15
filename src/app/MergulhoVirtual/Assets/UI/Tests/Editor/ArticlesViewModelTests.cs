@@ -34,6 +34,7 @@ namespace MergulhoVirtual.UI.Tests
             public int AllCallCount;
 
             public bool IsAvailable => Available;
+            public IReadOnlyList<ArticleMediaEntry> Media => Array.Empty<ArticleMediaEntry>();
 
             public IReadOnlyList<ArticleSummary> All()
             {
