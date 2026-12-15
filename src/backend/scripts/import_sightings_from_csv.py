@@ -1,24 +1,33 @@
+"""Import pre-app sightings from a CSV into the `avistamentos` collection.
+
+Writes through the backend's own Firestore client (database.db):
+  - prod (BACKEND_DEBUG unset): real Firestore via Application Default
+    Credentials. That is the VM's attached service account, or locally
+    `gcloud auth application-default login` / GOOGLE_APPLICATION_CREDENTIALS.
+  - BACKEND_DEBUG=1: the local Firestore emulator.
+
+Run from src/backend:
+    python -m scripts.import_sightings_from_csv path/to/file.csv [-n N] [--dry-run]
+
+Idempotent: the CSV `registro` is the document id, so re-running upserts.
+"""
+
 import argparse
 import csv
+import os
+import sys
 from pathlib import Path
 
 from tqdm import tqdm
 
-import firebase_admin
-from firebase_admin import credentials, firestore
+# Allow `python scripts/import_sightings_from_csv.py` from backend/ as well as
+# `python -m scripts.import_sightings_from_csv`. The direct form only puts
+# scripts/ on sys.path, so `database` would not be importable without this.
+if __name__ == "__main__" and __package__ in (None, ""):
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-BASE_DIR = Path(__file__).resolve().parent.parent  # points to `backend/`
-SERVICE_ACCOUNT_PATH = BASE_DIR / "serviceAccountKey.json"
 CSV_PATH = Path(__file__).resolve().parent / "avistamentos_set2024.csv"
-
-
-# Initialize Firebase app only once
-if not firebase_admin._apps:
-    cred = credentials.Certificate(str(SERVICE_ACCOUNT_PATH))
-    firebase_admin.initialize_app(cred)
-
-db = firestore.client()
 
 
 class Avistamento:
@@ -115,11 +124,23 @@ def row_to_avistamento(row: dict) -> Avistamento:
     )
 
 
-def import_avistamentos(csv_path: Path = CSV_PATH, max_linhas: int | None = None):
+def import_avistamentos(
+    csv_path: Path = CSV_PATH, max_linhas: int | None = None, dry_run: bool = False
+):
     """
     Read the CSV and import each line as a Sighting document into Firestore.
     """
-    avistamentos_ref = db.collection("avistamentos")
+    if not csv_path.exists():
+        print(f"Erro: CSV não encontrado em {csv_path}")
+        return
+
+    avistamentos_ref = None
+    if not dry_run:
+        # Imported late: BACKEND_DEBUG decides emulator vs. ADC, and --dry-run
+        # needs no credentials at all.
+        from database import db
+
+        avistamentos_ref = db.collection("avistamentos")
 
     with csv_path.open(mode="r", encoding="utf-8", newline="") as f:
         reader = csv.DictReader(f)
@@ -127,13 +148,18 @@ def import_avistamentos(csv_path: Path = CSV_PATH, max_linhas: int | None = None
         for row in tqdm(reader, desc="Importando avistamentos", unit=""):
             avistamento = row_to_avistamento(row)
             # Use `registro` as the document ID so re-running the script upserts.
-            doc_id = str(avistamento.registro)
-            avistamentos_ref.document(doc_id).set(avistamento.to_dict())
+            doc_id = str(avistamento.registro).strip()
+            if not doc_id or "/" in doc_id:
+                print(f"\nIgnorando linha com registro inválido: {doc_id!r}")
+                continue
+            if avistamentos_ref is not None:
+                avistamentos_ref.document(doc_id).set(avistamento.to_dict())
             count += 1
             if max_linhas is not None and count >= max_linhas:
                 break
 
-    print(f"\nImportados {count} avistamentos de {csv_path}")
+    acao = "Validados (dry-run, nada gravado)" if dry_run else "Importados"
+    print(f"\n{acao} {count} avistamentos de {csv_path}")
 
 
 if __name__ == "__main__":
@@ -153,7 +179,12 @@ if __name__ == "__main__":
         default=None,
         help="Número máximo de linhas do CSV a importar (padrão: importa todas).",
     )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Lê e valida o CSV sem gravar no Firestore.",
+    )
     args = parser.parse_args()
 
     csv_arg = Path(args.csv_path)
-    import_avistamentos(csv_path=csv_arg, max_linhas=args.num_linhas)
+    import_avistamentos(csv_path=csv_arg, max_linhas=args.num_linhas, dry_run=args.dry_run)

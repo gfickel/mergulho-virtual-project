@@ -22,7 +22,7 @@ DSPY      := tools/design_system/.venv/bin/python
 # display. Your environment's DISPLAY wins; override with `make ds-shots DISPLAY=:0`.
 DISPLAY   ?= :1
 
-.PHONY: help ssh logs status restart deploy release health indexes backend-debug \
+.PHONY: help ssh logs status restart deploy release health indexes rules backend-debug \
         ds-tokens ds-icons ds-setup ds-test ds-test-play ds-shots ds-compile ui-setup ui-beaches-setup \
         articles articles-check articles-publish articles-media-check print-models \
         apk apk-sideload apk-install apk-run apk-log apk-token device win-build
@@ -80,10 +80,13 @@ diag-pull: ## Mirror gs://avistamentos/diagnostics/ into .diagnostics/ and summa
 diag-summary: ## Summarise the sessions already in .diagnostics/ (SESSION=<id>, ERRORS=1)
 	@python3 tools/diag/summarize.py $(DIAG_DIR) $(if $(SESSION),--session '$(SESSION)',) $(if $(ERRORS),--errors,)
 
-## --- Firestore indexes (run from repo root, local) -------------------------
+## --- Firestore indexes + rules (run from repo root, local) -----------------
 
 indexes: ## Deploy Firestore composite indexes (backfills 5-15 min)
 	firebase deploy --only firestore:indexes
+
+rules: ## Deploy firestore.rules (deny-all for client SDKs; the backend's ADC access bypasses rules)
+	firebase deploy --only firestore:rules
 
 ## --- Local dev -------------------------------------------------------------
 

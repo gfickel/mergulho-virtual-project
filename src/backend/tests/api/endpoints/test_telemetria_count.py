@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from httpx import AsyncClient
@@ -32,9 +32,11 @@ async def test_telemetria_count_threads_filters(
         "/telemetria/count?oid=device-1&date_start=2026-06-01&date_end=2026-06-02"
     )
 
-    # _parse_date_param converts YYYY-MM-DD via local time, end dates to 23:59:59.
-    expected_start = int(datetime(2026, 6, 1).timestamp())
-    expected_end = int(datetime(2026, 6, 2, 23, 59, 59).timestamp())
+    # YYYY-MM-DD is a Fernando de Noronha day (UTC-2) whatever the server's
+    # own timezone is; end dates run to 23:59:59 island time.
+    noronha = timezone(timedelta(hours=-2))
+    expected_start = int(datetime(2026, 6, 1, tzinfo=noronha).timestamp())
+    expected_end = int(datetime(2026, 6, 2, 23, 59, 59, tzinfo=noronha).timestamp())
 
     assert response.status_code == 200
     assert response.json() == {"count": 7}

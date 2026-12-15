@@ -1,25 +1,39 @@
+"""Import telemetry points from a CSV into the `telemetria` collection.
+
+Writes through the backend's own Firestore client (database.db):
+  - prod (BACKEND_DEBUG unset): real Firestore via Application Default
+    Credentials. That is the VM's attached service account, or locally
+    `gcloud auth application-default login` / GOOGLE_APPLICATION_CREDENTIALS.
+  - BACKEND_DEBUG=1: the local Firestore emulator.
+
+Run from src/backend:
+    python -m scripts.import_telemetry_from_csv [path/to/file.csv] [-n N] [--dry-run]
+
+Idempotent: each row gets a deterministic document id (see telemetry_doc_id)
+written with set(), so re-running the same CSV upserts instead of duplicating.
+Documents left over from older runs of this script (random ids from .add())
+are not touched; delete them by hand if a clean collection is needed.
+"""
+
 import argparse
 import csv
+import hashlib
+import os
+import sys
 from pathlib import Path
 
 from tqdm import tqdm
 
-import firebase_admin
-from firebase_admin import credentials, firestore
+# Allow `python scripts/import_telemetry_from_csv.py` from backend/ as well as
+# `python -m scripts.import_telemetry_from_csv`. The direct form only puts
+# scripts/ on sys.path, so `database` would not be importable without this.
+if __name__ == "__main__" and __package__ in (None, ""):
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent  # points to `backend/`
-SERVICE_ACCOUNT_PATH = BASE_DIR / "serviceAccountKey.json"
 # Default to the output from the conversion script
 CSV_PATH = BASE_DIR / "services" / "my_wildlife_noronha_sharks.csv"
-
-
-# Initialize Firebase app only once
-if not firebase_admin._apps:
-    cred = credentials.Certificate(str(SERVICE_ACCOUNT_PATH))
-    firebase_admin.initialize_app(cred)
-
-db = firestore.client()
 
 
 class Telemetry:
@@ -57,30 +71,56 @@ def row_to_telemetry(row: dict) -> Telemetry:
     )
 
 
-def import_telemetry(csv_path: Path = CSV_PATH, max_linhas: int | None = None):
-    """
-    Read the CSV and import each line as a document into 'telemetria' collection in Firestore.
-    """
-    collection_ref = db.collection("telemetria")
+def telemetry_doc_id(t: Telemetry) -> str:
+    """Stable document id for a telemetry point.
 
+    A sha1 over the fields that identify the point: the same row in a later
+    import maps to the same document, and a point that genuinely differs gets
+    a different one. `notes` is left out on purpose so that fixing a note and
+    re-importing updates the point instead of duplicating it.
+    """
+    key = "|".join(
+        str(v) for v in (t.oid, t.date, repr(t.latitude), repr(t.longitude), t.title)
+    )
+    return hashlib.sha1(key.encode("utf-8")).hexdigest()
+
+
+def import_telemetry(
+    csv_path: Path = CSV_PATH, max_linhas: int | None = None, dry_run: bool = False
+):
+    """
+    Read the CSV and upsert each line into the 'telemetria' collection.
+    """
     if not csv_path.exists():
         print(f"Error: CSV file not found at {csv_path}")
         return
 
+    collection_ref = None
+    if not dry_run:
+        # Imported late: BACKEND_DEBUG decides emulator vs. ADC, and --dry-run
+        # needs no credentials at all.
+        from database import db
+
+        collection_ref = db.collection("telemetria")
+
+    seen = set()
     with csv_path.open(mode="r", encoding="utf-8", newline="") as f:
         reader = csv.DictReader(f)
         count = 0
-        
-        # Use tqdm for progress bar
         for row in tqdm(reader, desc="Importing telemetry", unit=""):
             telemetry = row_to_telemetry(row)
-            # Create a new document reference with an auto-generated ID
-            collection_ref.add(telemetry.to_dict())
+            doc_id = telemetry_doc_id(telemetry)
+            seen.add(doc_id)
+            if collection_ref is not None:
+                collection_ref.document(doc_id).set(telemetry.to_dict())
             count += 1
             if max_linhas is not None and count >= max_linhas:
                 break
 
-    print(f"\nImported {count} telemetry records from {csv_path}")
+    verb = "Validated (dry run, nothing written)" if dry_run else "Upserted"
+    dupes = count - len(seen)
+    suffix = f" ({dupes} duplicate rows collapsed)" if dupes else ""
+    print(f"\n{verb} {count} telemetry records from {csv_path}{suffix}")
 
 
 if __name__ == "__main__":
@@ -100,11 +140,13 @@ if __name__ == "__main__":
         default=None,
         help="Maximum number of lines to import (default: all).",
     )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Parse and validate the CSV without writing to Firestore.",
+    )
     args = parser.parse_args()
 
-    csv_arg = Path(args.csv_path)
-    # Check if the path is absolute, if not, verify relative to current cwd or script dir?
-    # The script uses absolute paths for defaults, user input might be relative.
-    # We will assume user input paths are correct as is or relative to CWD.
-    
-    import_telemetry(csv_path=csv_arg, max_linhas=args.num_lines)
+    import_telemetry(
+        csv_path=Path(args.csv_path), max_linhas=args.num_lines, dry_run=args.dry_run
+    )

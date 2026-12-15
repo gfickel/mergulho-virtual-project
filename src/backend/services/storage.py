@@ -24,10 +24,11 @@ else:
 def _get_bucket():
     """Lazy GCS client init.
 
-    Uses ADC — on Cloud Run the runtime service account is auto-detected. For
-    `generate_signed_url(version="v4")` to work without a private key, that SA
-    needs `roles/iam.serviceAccountTokenCreator` on itself so the library can
-    sign via the IAM Credentials API.
+    Uses ADC: on the GCE VM the attached service account is found through the
+    metadata server. generate_signed_url(version="v4") has no private key
+    there, so the library signs through the IAM Credentials API. That only
+    works if the SA has roles/iam.serviceAccountTokenCreator on itself (see
+    _get_signing_credentials).
     """
     global _client
     if _client is None:

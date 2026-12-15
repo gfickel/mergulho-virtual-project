@@ -1,9 +1,16 @@
 """Operator-facing telemetria endpoints (HTML).
 
-Mounted with no prefix by api.api; behind IAP in prod.
+Mounted with no prefix by api.api. In prod the single uvicorn process on the
+GCE VM serves these behind the Cloudflare Tunnel, and Cloudflare Access gates
+/telemetria* at the edge (App Check only covers /api/v1).
+
+Dates: telemetry rows store `date` as Unix epoch seconds. Operators think in
+Fernando de Noronha calendar days, so a YYYY-MM-DD filter means that island
+day and rows are displayed in island time — the same convention as the
+avistamentos' dia/mes/ano fields.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Request
@@ -15,22 +22,40 @@ from services.telemetria import build_telemetria_url, count_telemetria, query_te
 
 router = APIRouter()
 
+# Fernando de Noronha is UTC-2 all year (no DST), so a fixed offset is exact
+# and avoids depending on tzdata being installed on the VM.
+NORONHA_TZ = timezone(timedelta(hours=-2))
+
 
 def _parse_date_param(date_str: Optional[str], is_end: bool = False) -> Optional[int]:
-    """Accept either a numeric timestamp or YYYY-MM-DD; end-of-day for is_end."""
+    """Accept either a numeric epoch timestamp or a YYYY-MM-DD Noronha day.
+
+    A day starts at 00:00:00 island time; with ``is_end`` it ends at 23:59:59
+    island time (inclusive — `date` is whole seconds). Numeric input passes
+    through untouched. Anything else is ignored (no filter).
+    """
     if not date_str or not date_str.strip():
         return None
+    date_str = date_str.strip()
     try:
         return int(date_str)
     except ValueError:
         pass
     try:
-        dt = datetime.strptime(date_str, "%Y-%m-%d")
-        if is_end:
-            dt = dt.replace(hour=23, minute=59, second=59)
-        return int(dt.timestamp())
+        dt = datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=NORONHA_TZ)
     except ValueError:
         return None
+    if is_end:
+        dt = dt.replace(hour=23, minute=59, second=59)
+    return int(dt.timestamp())
+
+
+def _format_date(value) -> str:
+    """Epoch seconds -> 'DD/MM/YYYY HH:MM' in Noronha time."""
+    try:
+        return datetime.fromtimestamp(value, tz=NORONHA_TZ).strftime("%d/%m/%Y %H:%M")
+    except (ValueError, TypeError, OverflowError, OSError):
+        return str(value)
 
 
 # Plain `def` (not `async def`): both handlers only make blocking Firestore
@@ -60,14 +85,7 @@ def list_telemetria(
     )
 
     for item in items:
-        if item.get("date"):
-            try:
-                dt = datetime.fromtimestamp(item["date"])
-                item["date_str"] = dt.strftime("%d/%m/%Y %H:%M")
-            except (ValueError, TypeError):
-                item["date_str"] = str(item["date"])
-        else:
-            item["date_str"] = ""
+        item["date_str"] = _format_date(item["date"]) if item.get("date") else ""
 
     next_page = page + 1 if has_more else None
     prev_page = page - 1 if page > 1 else None

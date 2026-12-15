@@ -1,20 +1,23 @@
 """Two-router layout for client-vs-admin separation.
 
-- api_router (/api/v1/*): Unity-bound JSON endpoints. App Check-gated in
-  Stage 2. Deployed as the "app-backend" Cloud Run service in prod
-  (ROUTER_MODE=api).
-- admin_router (no prefix): operator HTML endpoints. Behind Cloud IAP in
-  prod. Deployed as the "admin-backend" Cloud Run service (ROUTER_MODE=admin).
+- api_router (/api/v1/*): Unity-bound JSON endpoints, gated by Firebase App
+  Check (api.dependencies.verify_app_check).
+- admin_router (no prefix): operator HTML endpoints. In prod Cloudflare
+  Access gates /avistamentos* and /telemetria* at the edge, and the same
+  Access JWT is verified again here (api.admin_auth.verify_cloudflare_access).
+  The landing page GET / is not covered by Access and stays open; it serves
+  no data.
 
-In local debug (ROUTER_MODE=both, the default) main.py includes both so a
-single uvicorn process serves everything — paths don't collide because the
-app router only owns POST /avistamentos and GET /avistamentos/count, while
-admin owns GET /avistamentos (HTML list) and the per-registro paths.
+Production is one GCE e2-micro VM running a single uvicorn process with
+ROUTER_MODE=both behind a Cloudflare Tunnel, so both routers share one
+process. Their (method, path) pairs don't overlap: the app router owns
+/api/v1/*, admin owns / plus /avistamentos* and /telemetria*.
 """
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
+from api.admin_auth import verify_cloudflare_access
 from api.dependencies import verify_app_check
 from api.endpoints import (
     avistamentos_admin,
@@ -33,8 +36,16 @@ api_router.include_router(diagnostics_api.router, tags=["diagnostics"])
 
 
 admin_router = APIRouter()
-admin_router.include_router(avistamentos_admin.router, tags=["avistamentos"])
-admin_router.include_router(telemetria_admin.router, tags=["telemetria"])
+admin_router.include_router(
+    avistamentos_admin.router,
+    tags=["avistamentos"],
+    dependencies=[Depends(verify_cloudflare_access)],
+)
+admin_router.include_router(
+    telemetria_admin.router,
+    tags=["telemetria"],
+    dependencies=[Depends(verify_cloudflare_access)],
+)
 
 
 @admin_router.get("/", response_class=HTMLResponse)

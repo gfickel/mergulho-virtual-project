@@ -27,11 +27,14 @@ def query_avistamentos(
 
     query = _build_query(dia_registro, mes_registro, ano_registro, local, nome_popular)
 
-    query = query.offset(offset).limit(page_size)
+    # Busca uma linha além da página: é a presença dela que indica que existe
+    # uma próxima página (uma página cheia sozinha pode ser exatamente a última).
+    query = query.offset(offset).limit(page_size + 1)
     docs = query.stream()
     items = [doc.to_dict() for doc in docs]
 
-    has_more = len(items) == page_size
+    has_more = len(items) > page_size
+    items = items[:page_size]
 
     return items, page, page_size, has_more
 

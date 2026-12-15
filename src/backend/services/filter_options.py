@@ -11,10 +11,10 @@ keeps the read cheap by transferring only the two fields we need; each
 document still counts as one Firestore read for billing, but at typical
 operator-UI scale (low thousands of docs) this is sub-cent per refresh.
 
-Cache: 5-minute TTL, in-process. Each Cloud Run instance builds its own
-cache; that's fine for an IAP-gated admin UI with light traffic. Invalidate
-explicitly via `invalidate_cache()` after writes that could introduce a new
-value (e.g., admin edits via the avistamentos edit form).
+Cache: 5-minute TTL, in-process. Prod is a single uvicorn process on one VM,
+so there is exactly one cache. That's plenty for an admin UI behind Cloudflare
+Access with light traffic. After a write that could add or remove a value
+(e.g. an edit through the avistamentos edit form), call `invalidate_cache()`.
 """
 
 from __future__ import annotations

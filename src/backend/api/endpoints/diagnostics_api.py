@@ -20,8 +20,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
-from starlette.formparsers import MultiPartException, MultiPartParser
 
+from api.multipart import parse_capped_multipart
 from services.storage import upload_bytes
 
 
@@ -42,37 +42,11 @@ _TESTER_MAX = 80
 _APP_VERSION_MAX = 40
 
 
-class _BodyTooLarge(MultiPartException):
-    """Raised from the capped stream.
-
-    Subclasses MultiPartException on purpose: that is the one exception
-    MultiPartParser.parse() catches to close its spooled temp files before
-    re-raising, so bailing out mid-body leaks nothing.
-    """
-
-    def __init__(self) -> None:
-        super().__init__("body too large")
-
-
 def _too_large() -> HTTPException:
     return HTTPException(
         status_code=413,
         detail=f"file exceeds the {MAX_FILE_BYTES // (1024 * 1024)} MB limit",
     )
-
-
-async def _capped_stream(request: Request, limit: int):
-    """Yield the request body, bailing out as soon as it passes `limit` bytes.
-
-    Covers the case the Content-Length pre-check cannot: a chunked upload
-    with no declared length.
-    """
-    seen = 0
-    async for chunk in request.stream():
-        seen += len(chunk)
-        if seen > limit:
-            raise _BodyTooLarge()
-        yield chunk
 
 
 def _clean_text(value, max_len: int) -> str:
@@ -125,36 +99,19 @@ async def upload_diagnostic(request: Request):
     201 {"blob": "diagnostics/<install_id>/<session_id>/<name>", "bytes": n};
     400 on any validation failure; 413 when the file is over the limit.
 
-    The body is parsed here rather than through File()/Form() parameters so
-    that (a) App Check runs before a single body byte is read — FastAPI parses
-    declared form bodies *before* resolving dependencies — and (b) the upload
-    is cut off at the size limit instead of being spooled to disk in full.
+    The body is parsed here (api.multipart) rather than through File()/Form()
+    parameters so that (a) App Check runs before a single body byte is read —
+    FastAPI parses declared form bodies *before* resolving dependencies — and
+    (b) the upload is cut off at the size limit instead of being spooled to
+    disk in full.
     """
-    content_type = request.headers.get("content-type", "")
-    if not content_type.lower().startswith("multipart/form-data"):
-        raise HTTPException(status_code=400, detail="body must be multipart/form-data")
-
-    body_limit = MAX_FILE_BYTES + _BODY_OVERHEAD_BYTES
-    declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > body_limit:
-        raise _too_large()
-
-    parser = MultiPartParser(
-        request.headers,
-        _capped_stream(request, body_limit),
+    form = await parse_capped_multipart(
+        request,
+        max_body_bytes=MAX_FILE_BYTES + _BODY_OVERHEAD_BYTES,
+        too_large=_too_large(),
         max_files=1,
         max_fields=16,
     )
-    try:
-        form = await parser.parse()
-    except _BodyTooLarge:
-        raise _too_large()
-    except MultiPartException as e:
-        raise HTTPException(status_code=400, detail=f"invalid multipart body: {e.message}")
-    except Exception as e:
-        # python-multipart's own parse errors are not wrapped by Starlette.
-        logger.warning("diagnostics multipart parse failed: %s", type(e).__name__)
-        raise HTTPException(status_code=400, detail="malformed multipart body")
 
     try:
         install_id = _required_id(form, "install_id")

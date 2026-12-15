@@ -15,8 +15,14 @@ URLs expire, so the app never sees them for images. Videos are NOT proxied:
 the fresh CDN media_url is passed through and kept valid by regular polling.
 
 The two loops at the bottom are plain asyncio tasks started from main.py's
-lifespan (single process, single uvicorn worker — no celery/cron). Endpoints
-never call Instagram; they only read Firestore + disk.
+lifespan (single process, single uvicorn worker on the GCE VM — no
+celery/cron). Endpoints never call Instagram; they only read Firestore + disk.
+
+Because those loops share the one worker's event loop with every request,
+nothing blocking may run on it: the Firestore client is synchronous (a slow
+call can sit in gRPC retries for up to a minute), so every Firestore and disk
+operation below goes through ``asyncio.to_thread``. Only the httpx calls are
+awaited directly — they are natively async.
 """
 
 from __future__ import annotations
@@ -160,6 +166,32 @@ def _cleanup_cache_except(keep_name: str) -> None:
         logger.warning("[instagram] cache cleanup failed: %s", e)
 
 
+def _publish_post(norm: Dict[str, str], image_bytes: bytes) -> None:
+    """Cache the image on disk, publish the latest_post doc, drop stale files.
+
+    Blocking (disk + Firestore): called through ``asyncio.to_thread``.
+    """
+    config.INSTAGRAM_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    image_path = cached_image_path(norm["media_id"])
+    tmp_path = image_path.with_name(image_path.name + ".tmp")
+    tmp_path.write_bytes(image_bytes)
+    tmp_path.replace(image_path)  # readers see the old file or the new, never half
+
+    # Full success — publish the new doc, then drop stale cache files.
+    _latest_post_ref().set(
+        {
+            "media_id": norm["media_id"],
+            "media_type": norm["media_type"],
+            "video_url": norm["video_url"],
+            "caption": norm["caption"],
+            "permalink": norm["permalink"],
+            "timestamp": norm["timestamp"],
+            "fetched_at": _utcnow().isoformat(),
+        }
+    )
+    _cleanup_cache_except(image_path.name)
+
+
 async def fetch_latest_post_once(client: Optional[httpx.AsyncClient] = None) -> bool:
     """One fetch cycle. Returns True iff the latest_post doc was updated.
 
@@ -167,7 +199,7 @@ async def fetch_latest_post_once(client: Optional[httpx.AsyncClient] = None) -> 
     call, normalize, image download, disk write), so any failure leaves the
     last known good post — doc and cached image — fully intact.
     """
-    auth = read_auth()
+    auth = await asyncio.to_thread(read_auth)
     if not auth or not auth.get("access_token"):
         logger.warning(
             "[instagram] no stored token — skipping fetch "
@@ -229,25 +261,9 @@ async def fetch_latest_post_once(client: Optional[httpx.AsyncClient] = None) -> 
         if own_client:
             await client.aclose()
 
-    config.INSTAGRAM_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    image_path = cached_image_path(norm["media_id"])
-    tmp_path = image_path.with_name(image_path.name + ".tmp")
-    tmp_path.write_bytes(img_resp.content)
-    tmp_path.replace(image_path)  # readers see the old file or the new, never half
-
-    # Full success — publish the new doc, then drop stale cache files.
-    _latest_post_ref().set(
-        {
-            "media_id": norm["media_id"],
-            "media_type": norm["media_type"],
-            "video_url": norm["video_url"],
-            "caption": norm["caption"],
-            "permalink": norm["permalink"],
-            "timestamp": norm["timestamp"],
-            "fetched_at": _utcnow().isoformat(),
-        }
-    )
-    _cleanup_cache_except(image_path.name)
+    # Disk write + Firestore write + cache cleanup are all blocking — one hop
+    # to a worker thread for the lot, keeping their order intact.
+    await asyncio.to_thread(_publish_post, norm, img_resp.content)
     logger.info(
         "[instagram] cached latest post %s (%s)", norm["media_id"], norm["media_type"]
     )
@@ -261,7 +277,7 @@ async def refresh_token_once(client: Optional[httpx.AsyncClient] = None) -> bool
     logs at ERROR level on any refresh failure AND whenever expiry is within
     EXPIRY_WARN_DAYS, so log-based alerting catches a dying token early.
     """
-    auth = read_auth()
+    auth = await asyncio.to_thread(read_auth)
     if not auth or not auth.get("access_token"):
         logger.warning(
             "[instagram] no stored token — skipping refresh "
@@ -321,7 +337,7 @@ async def refresh_token_once(client: Optional[httpx.AsyncClient] = None) -> bool
         }
     )
     # Single-doc set is atomic in Firestore — readers see old or new, never a mix.
-    _auth_ref().set(updated)
+    await asyncio.to_thread(_auth_ref().set, updated)
     logger.info(
         "[instagram] token refreshed; new expiry %s", updated["expires_at"]
     )

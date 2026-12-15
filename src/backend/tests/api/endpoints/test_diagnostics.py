@@ -12,6 +12,7 @@ import pytest
 from unittest.mock import patch
 from httpx import AsyncClient
 
+from api import app_check, multipart
 from api.endpoints import diagnostics_api
 
 
@@ -298,7 +299,7 @@ async def test_oversize_rejected_from_content_length(
     async_client: AsyncClient, mock_upload, small_limit
 ):
     # Body is past MAX_FILE_BYTES + overhead -> refused before parsing.
-    with patch.object(diagnostics_api, "MultiPartParser") as parser:
+    with patch.object(multipart, "MultiPartParser") as parser:
         response = await async_client.post(URL, data=FIELDS, files=_file(b"x" * 5000))
 
     assert response.status_code == 413
@@ -371,34 +372,36 @@ async def test_real_limit_is_25_mb(async_client: AsyncClient, mock_upload):
 
 
 @pytest.fixture
-def prod_mode_no_app_check_init():
-    """Disable debug bypass without actually initializing firebase_admin."""
-    with patch("config.DEBUG_MODE", False), patch(
-        "api.dependencies._ensure_firebase_initialized"
-    ) as mock_init:
-        yield mock_init
+def prod_mode_verifier():
+    """Debug bypass off; the token verifier itself is a mock (its own logic
+    is covered by test_app_check.py)."""
+    with patch("config.DEBUG_MODE", False), patch.object(
+        app_check, "verify_token"
+    ) as verify:
+        yield verify
 
 
 @pytest.mark.asyncio
 async def test_diagnostics_rejects_missing_app_check_header(
-    async_client: AsyncClient, prod_mode_no_app_check_init, mock_upload
+    async_client: AsyncClient, prod_mode_verifier, mock_upload
 ):
     # The gate must fire before the body is even parsed.
-    with patch.object(diagnostics_api, "MultiPartParser") as parser:
+    with patch.object(multipart, "MultiPartParser") as parser:
         response = await async_client.post(URL, data=FIELDS, files=_file())
 
     assert response.status_code == 401
     assert "X-Firebase-AppCheck" in response.json()["detail"]
-    prod_mode_no_app_check_init.assert_not_called()
+    prod_mode_verifier.assert_not_called()
     parser.assert_not_called()
     mock_upload.assert_not_called()
 
 
 @pytest.mark.asyncio
 async def test_diagnostics_rejects_invalid_app_check_token(
-    async_client: AsyncClient, prod_mode_no_app_check_init, mock_upload
+    async_client: AsyncClient, prod_mode_verifier, mock_upload
 ):
-    with patch("firebase_admin.app_check.verify_token", side_effect=ValueError("bad sig")):
+    prod_mode_verifier.side_effect = app_check.TokenRejected("bad sig")
+    with patch.object(multipart, "MultiPartParser") as parser:
         response = await async_client.post(
             URL,
             data=FIELDS,
@@ -407,19 +410,20 @@ async def test_diagnostics_rejects_invalid_app_check_token(
         )
     assert response.status_code == 401
     assert response.json()["detail"] == "Invalid App Check token"
+    parser.assert_not_called()
     mock_upload.assert_not_called()
 
 
 @pytest.mark.asyncio
 async def test_diagnostics_accepts_valid_app_check_token(
-    async_client: AsyncClient, prod_mode_no_app_check_init, mock_upload
+    async_client: AsyncClient, prod_mode_verifier, mock_upload
 ):
-    with patch("firebase_admin.app_check.verify_token", return_value={"app_id": "fake"}):
-        response = await async_client.post(
-            URL,
-            data=FIELDS,
-            files=_file(b"ok"),
-            headers={"X-Firebase-AppCheck": "valid-token"},
-        )
+    prod_mode_verifier.return_value = {"app_id": "fake"}
+    response = await async_client.post(
+        URL,
+        data=FIELDS,
+        files=_file(b"ok"),
+        headers={"X-Firebase-AppCheck": "valid-token"},
+    )
     assert response.status_code == 201
     mock_upload.assert_called_once_with(BLOB, b"ok", "application/gzip")

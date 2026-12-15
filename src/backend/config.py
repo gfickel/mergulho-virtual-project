@@ -11,9 +11,15 @@ templates.env.globals["now_year"] = datetime.datetime.now().year
 
 GCP_BUCKET_NAME = "avistamentos"
 
-# Debug mode: skips serviceAccountKey.json and routes Firestore/GCS to local
-# substitutes (Firestore emulator + on-disk folder served by FastAPI).
-# Enable with BACKEND_DEBUG=1.
+# The GCP/Firebase project this backend belongs to. App Check tokens are
+# checked against it (their `aud` claim must list "projects/<this id>"), so it
+# is pinned here rather than discovered lazily from ADC: a wrong or missing id
+# must fail at startup, not turn every App Check request into a 401.
+GCP_PROJECT_ID = os.getenv("GOOGLE_CLOUD_PROJECT", "").strip() or "mergulho-virtual-2025"
+
+# Debug mode: routes Firestore/GCS to local substitutes (Firestore emulator +
+# on-disk folder served by FastAPI), bypasses App Check, and turns on the
+# interactive /docs. Enable with BACKEND_DEBUG=1. Never set on the VM.
 DEBUG_MODE = os.getenv("BACKEND_DEBUG", "").lower() in ("1", "true", "yes", "on")
 
 # Local replacement for the GCS bucket in debug mode. Mirrors the prod bucket
@@ -58,11 +64,14 @@ FIRESTORE_EMULATOR_PROJECT = os.getenv(
     "FIRESTORE_EMULATOR_PROJECT", "mergulho-virtual-debug"
 )
 
-# Which router(s) the FastAPI process serves. Prod deploys two Cloud Run
-# services from the same image, differing only by this env var:
+# Which router(s) the FastAPI process serves. Production is ONE uvicorn worker
+# on a GCE e2-micro VM, behind a Cloudflare Tunnel, running ROUTER_MODE=both:
+# App Check gates /api/v1/* in code (api.dependencies), and Cloudflare Access
+# gates /avistamentos* and /telemetria* at the edge (re-checked in code by
+# api.admin_auth).
 #   ROUTER_MODE=api    → /api/v1/* only (Unity client, App Check-gated)
-#   ROUTER_MODE=admin  → / + /avistamentos/* + /telemetria/* (HTML, IAP-gated)
-#   ROUTER_MODE=both   → both, for local dev (single uvicorn)
+#   ROUTER_MODE=admin  → / + /avistamentos/* + /telemetria/* (operator HTML)
+#   ROUTER_MODE=both   → both (production, and local dev)
 ROUTER_MODE = os.getenv("ROUTER_MODE", "both").lower()
 if ROUTER_MODE not in ("api", "admin", "both"):
     raise ValueError(

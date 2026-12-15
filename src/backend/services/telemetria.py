@@ -1,4 +1,6 @@
-from typing import Optional, List, Tuple, Dict, Any
+from typing import Optional, List, Tuple, Dict, Any, Union
+from urllib.parse import urlencode
+
 from google.cloud import firestore
 from database import db
 
@@ -40,23 +42,28 @@ def build_telemetria_url(
     page: int,
     page_size: int,
     oid: Optional[str] = None,
-    date_start: Optional[int] = None,
-    date_end: Optional[int] = None,
+    date_start: Optional[Union[int, str]] = None,
+    date_end: Optional[Union[int, str]] = None,
 ) -> str:
     """
     Builds the URL for the telemetry list with query parameters.
-    """
-    params = []
-    params.append(f"page={page}")
-    params.append(f"page_size={page_size}")
-    if oid is not None:
-        params.append(f"oid={oid}")
-    if date_start is not None:
-        params.append(f"date_start={date_start}")
-    if date_end is not None:
-        params.append(f"date_end={date_end}")
 
-    return "/telemetria?" + "&".join(params)
+    Values are URL-encoded: an oid with '&', '#', '+' or spaces would
+    otherwise split or truncate the query string. date_start/date_end are
+    passed through as the operator typed them (YYYY-MM-DD or an epoch).
+    """
+    params: List[Tuple[str, str]] = [
+        ("page", str(page)),
+        ("page_size", str(page_size)),
+    ]
+    if oid is not None:
+        params.append(("oid", oid))
+    if date_start is not None:
+        params.append(("date_start", str(date_start)))
+    if date_end is not None:
+        params.append(("date_end", str(date_end)))
+
+    return "/telemetria?" + urlencode(params)
 
 
 def count_telemetria(

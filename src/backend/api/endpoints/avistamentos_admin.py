@@ -1,17 +1,20 @@
 """Operator-facing avistamentos endpoints (HTML).
 
-Mounted with no prefix by api.api; the admin Cloud Run service is fronted by
-IAP, so these routes are protected at the infra layer rather than in code.
+Mounted with no prefix by api.api. Cloudflare Access gates /avistamentos* at
+the edge. api.api also attaches verify_cloudflare_access to every route here,
+so the Access JWT is checked again in-process. The two POST routes add a
+same-origin (CSRF) check on top.
 """
 
 from datetime import datetime
 from typing import Annotated, Any, Dict, Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BeforeValidator
 from starlette.concurrency import run_in_threadpool
 
+from api.admin_auth import verify_same_origin
 from config import templates
 from database import db
 from services.avistamentos import (
@@ -60,6 +63,33 @@ _FREE_TEXT_FIELDS = frozenset(
         "link_instagram",
         "outra_ID",
         "observacao",
+    }
+)
+
+
+# Every editable input of templates/avistamentos/edit.html, i.e. the only
+# keys update_avistamento_form will write. Anything else in the POST body is
+# ignored, so a crafted form can't add arbitrary fields. Dotted keys are
+# ignored too, because Firestore's update() would read "a.b" as a nested
+# field path. `registro` and `concatenado` are readonly in the form and left
+# out on purpose.
+# tests/api/endpoints/test_admin_auth.py checks this list against the template.
+_EDITABLE_FIELDS = _FREE_TEXT_FIELDS | frozenset(
+    {
+        "quantidade",
+        "sexo",
+        "tamanho_estimado",
+        "dia_registro",
+        "mes_registro",
+        "ano_registro",
+        "classificacao_observador",
+        "comportamento",
+        "interacao",
+        "modo_registro",
+        "dia_anotacao",
+        "mes_anotacao",
+        "ano_anotacao",
+        "recebido_por",
     }
 )
 
@@ -212,7 +242,7 @@ def edit_avistamento_form(request: Request, registro: str):
     )
 
 
-@router.post("/avistamentos/{registro}")
+@router.post("/avistamentos/{registro}", dependencies=[Depends(verify_same_origin)])
 async def update_avistamento_form(registro: str, request: Request):
     """Form submit from edit.html. Redirects back to the view page.
 
@@ -228,8 +258,9 @@ async def update_avistamento_form(registro: str, request: Request):
     form_data = await request.form()
     update_data: Dict[str, Any] = {}
     for key, value in form_data.items():
-        # Ignore the readonly registro field and the "None" sentinel.
-        if key == "registro" or value == "None":
+        # Only fields the edit form renders (never registro/concatenado, never
+        # a dotted path), and skip the "None" sentinel and non-text parts.
+        if key not in _EDITABLE_FIELDS or not isinstance(value, str) or value == "None":
             continue
         if value:
             update_data[key] = value
@@ -246,7 +277,9 @@ async def update_avistamento_form(registro: str, request: Request):
     return RedirectResponse(url=f"/avistamentos/{registro}", status_code=303)
 
 
-@router.post("/avistamentos/{registro}/delete")
+@router.post(
+    "/avistamentos/{registro}/delete", dependencies=[Depends(verify_same_origin)]
+)
 def delete_avistamento_form(registro: str):
     """Form submit from the view page's danger zone. Redirects to the list."""
     doc_ref = db.collection("avistamentos").document(registro)

@@ -1,0 +1,19 @@
+rules_version = '2';
+
+// Deny-all for client SDKs. Must stay this way.
+//
+// Nothing talks to Firestore from a client SDK. The backend uses the Google
+// Cloud server SDK with the VM's service account (IAM/ADC), and that bypasses
+// these rules entirely. Every Android APK ships google-services.json, so the
+// project id and API key are public: opening any path here exposes it to the
+// whole internet. That includes instagram/auth, which holds a live Instagram
+// access token.
+//
+// Deploy with `make rules` (firebase deploy --only firestore:rules).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

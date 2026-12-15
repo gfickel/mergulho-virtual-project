@@ -390,13 +390,110 @@ async def test_create_avistamento_empty_photo(async_client: AsyncClient, mock_ap
 
 @pytest.mark.asyncio
 async def test_create_avistamento_missing_photo(async_client: AsyncClient):
-    # FastAPI rejects the request at validation time — no photo part at all.
+    # Multipart body with a file part under the wrong name: no photo at all.
     response = await async_client.post(
         "/api/v1/avistamentos",
         headers={"Idempotency-Key": "test-key-nophoto"},
         data={"timestamp": "2026-05-11T12:00:00Z"},
+        files={"other": ("x.jpg", b"fake", "image/jpeg")},
     )
     assert response.status_code == 422
+    assert "photo" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_create_avistamento_missing_timestamp(async_client: AsyncClient):
+    response = await async_client.post(
+        "/api/v1/avistamentos",
+        headers={"Idempotency-Key": "test-key-nots"},
+        files={"photo": ("photo.jpg", b"fake", "image/jpeg")},
+    )
+    assert response.status_code == 422
+    assert "timestamp" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_create_avistamento_photo_sent_as_text_field_is_missing(
+    async_client: AsyncClient,
+):
+    response = await async_client.post(
+        "/api/v1/avistamentos",
+        headers={"Idempotency-Key": "test-key-textphoto"},
+        data={"timestamp": "2026-05-11T12:00:00Z", "photo": "not-a-file"},
+        files={"other": ("x.jpg", b"fake", "image/jpeg")},
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_create_avistamento_non_multipart_body_rejected(async_client: AsyncClient):
+    response = await async_client.post(
+        "/api/v1/avistamentos",
+        headers={"Idempotency-Key": "test-key-urlenc"},
+        data={"timestamp": "2026-05-11T12:00:00Z"},
+    )
+    assert response.status_code == 400
+    assert "multipart" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_create_avistamento_body_over_cap_refused_before_parsing(
+    async_client: AsyncClient, monkeypatch
+):
+    from api import multipart
+    from api.endpoints import avistamentos_api
+
+    monkeypatch.setattr(avistamentos_api, "MAX_PHOTO_BYTES", 1024)
+    monkeypatch.setattr(avistamentos_api, "_BODY_OVERHEAD_BYTES", 1024)
+    with patch.object(multipart, "MultiPartParser") as parser, patch(
+        "api.endpoints.avistamentos_api.upload_bytes"
+    ) as mock_upload:
+        response = await async_client.post(
+            "/api/v1/avistamentos",
+            headers={"Idempotency-Key": "test-key-bigbody"},
+            data={"timestamp": "2026-05-11T12:00:00Z"},
+            files={"photo": ("photo.jpg", b"x" * 5000, "image/jpeg")},
+        )
+    assert response.status_code == 413
+    parser.assert_not_called()
+    mock_upload.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_create_avistamento_blocking_work_runs_off_the_event_loop(
+    async_client: AsyncClient, mock_api_db
+):
+    import threading
+
+    loop_thread = threading.get_ident()
+    seen = {}
+    mock_doc_ref = MagicMock()
+    mock_api_db.collection.return_value.document.return_value = mock_doc_ref
+
+    def fake_get():
+        seen["get"] = threading.get_ident()
+        return MagicMock(exists=False)
+
+    def fake_resize(*_a, **_k):
+        seen["resize"] = threading.get_ident()
+        return b"resized"
+
+    def fake_upload(*_a, **_k):
+        seen["upload"] = threading.get_ident()
+
+    mock_doc_ref.get.side_effect = fake_get
+    with patch(
+        "api.endpoints.avistamentos_api.resize_image_preserving_exif", side_effect=fake_resize
+    ), patch("api.endpoints.avistamentos_api.upload_bytes", side_effect=fake_upload):
+        response = await async_client.post(
+            "/api/v1/avistamentos",
+            headers={"Idempotency-Key": "test-key-thread"},
+            data={"timestamp": "2026-05-11T12:00:00Z"},
+            files={"photo": ("photo.jpg", b"fake", "image/jpeg")},
+        )
+
+    assert response.status_code == 201
+    assert seen and all(t != loop_thread for t in seen.values())
 
 
 @pytest.mark.asyncio

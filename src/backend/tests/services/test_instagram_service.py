@@ -408,3 +408,85 @@ async def test_refresh_warns_loudly_when_expiry_is_near(mock_ig_db, caplog):
         with caplog.at_level("ERROR", logger="backend.instagram"):
             await instagram.refresh_token_once(client)
     assert any("token expires at" in r.message for r in caplog.records)
+
+
+# ---------------------------------------------------------------------------
+# event-loop hygiene
+# ---------------------------------------------------------------------------
+# The jobs share the single uvicorn worker's event loop with every request, and
+# the Firestore client is synchronous. Every Firestore read/write and the disk
+# cache write must run on a worker thread, never on the loop's own thread.
+
+
+def _record_threads(refs, calls):
+    """Make each ref's get/set note which thread it ran on."""
+    import threading
+
+    for name, ref in refs.items():
+        real_get = ref.get.return_value
+
+        def get(*_a, _name=name, _snap=real_get, **_k):
+            calls.append((f"{_name}.get", threading.get_ident()))
+            return _snap
+
+        def set_(*_a, _name=name, **_k):
+            calls.append((f"{_name}.set", threading.get_ident()))
+
+        ref.get.side_effect = get
+        ref.set.side_effect = set_
+
+
+@pytest.mark.asyncio
+async def test_fetch_runs_firestore_and_disk_io_off_the_event_loop(
+    mock_ig_db, cache_dir, monkeypatch
+):
+    import threading
+
+    loop_thread = threading.get_ident()
+    refs = _fs(mock_ig_db, {"auth": dict(AUTH_DOC), "latest_post": None})
+    calls = []
+    _record_threads(refs, calls)
+
+    real_write = instagram.Path.write_bytes
+
+    def write_bytes(self, data):
+        calls.append(("disk.write", threading.get_ident()))
+        return real_write(self, data)
+
+    monkeypatch.setattr(instagram.Path, "write_bytes", write_bytes)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/me/media":
+            return httpx.Response(200, json={"data": [MEDIA_IMAGE]})
+        return httpx.Response(
+            200, content=b"jpeg-bytes", headers={"content-type": "image/jpeg"}
+        )
+
+    async with _client(handler) as client:
+        assert await instagram.fetch_latest_post_once(client) is True
+
+    names = [n for n, _ in calls]
+    assert names == ["auth.get", "disk.write", "latest_post.set"]
+    assert all(tid != loop_thread for _, tid in calls), calls
+
+
+@pytest.mark.asyncio
+async def test_refresh_runs_firestore_io_off_the_event_loop(mock_ig_db):
+    import threading
+
+    loop_thread = threading.get_ident()
+    auth = dict(AUTH_DOC, refreshed_at=_iso_days_ago(8))
+    refs = _fs(mock_ig_db, {"auth": auth})
+    calls = []
+    _record_threads(refs, calls)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"access_token": "NEW_TOKEN", "expires_in": 5184000}
+        )
+
+    async with _client(handler) as client:
+        assert await instagram.refresh_token_once(client) is True
+
+    assert [n for n, _ in calls] == ["auth.get", "auth.set"]
+    assert all(tid != loop_thread for _, tid in calls), calls

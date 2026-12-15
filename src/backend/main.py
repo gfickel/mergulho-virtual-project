@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from api import app_check
 from api.api import admin_router, api_router
 from config import (
     DEBUG_MODE,
@@ -45,13 +46,25 @@ async def lifespan(_app: FastAPI):
         except Exception as e:
             logger.warning("Instagram debug seed skipped: %s", e)
 
+    background_tasks: list[asyncio.Task] = []
+    if ROUTER_MODE in ("api", "both") and not DEBUG_MODE:
+        # App Check: a project id tokens can never match must stop the service
+        # here, not answer every /api/v1 request with 401 (the app drops a
+        # sighting after its second 401).
+        app_check.validate_config()
+        # Best-effort JWKS download in the background, so the first request
+        # doesn't wait for it. A failure is only logged — verification retries
+        # on demand and answers 503 until keys arrive.
+        background_tasks.append(
+            asyncio.create_task(asyncio.to_thread(app_check.warm_up))
+        )
+
     # Instagram polling + token refresh run as plain asyncio tasks — single
     # process, single uvicorn worker (see CLAUDE.md), so no external scheduler.
     # Only started alongside the api router, which is what serves the data.
-    background_tasks: list[asyncio.Task] = []
     if ROUTER_MODE in ("api", "both"):
         from services.instagram import instagram_fetch_loop, instagram_refresh_loop
-        background_tasks = [
+        background_tasks += [
             asyncio.create_task(instagram_fetch_loop()),
             asyncio.create_task(instagram_refresh_loop()),
         ]
@@ -64,7 +77,15 @@ async def lifespan(_app: FastAPI):
         await asyncio.gather(*background_tasks, return_exceptions=True)
 
 
-app = FastAPI(lifespan=lifespan)
+def docs_settings(debug: bool) -> dict:
+    """The interactive docs and the OpenAPI schema list every route, admin
+    ones included; serve them only to local debug, never on the public host."""
+    if debug:
+        return {"docs_url": "/docs", "redoc_url": "/redoc", "openapi_url": "/openapi.json"}
+    return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+
+
+app = FastAPI(lifespan=lifespan, **docs_settings(DEBUG_MODE))
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
 

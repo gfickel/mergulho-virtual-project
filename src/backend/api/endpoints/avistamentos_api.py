@@ -1,8 +1,7 @@
 """Unity-bound avistamentos endpoints.
 
-Mounted under /api/v1 by api.api. Returns JSON only — no content negotiation.
-Will be App Check-protected in Stage 2 (the router-level dependency is added by
-api.api when this module is included).
+Mounted under /api/v1 by api.api, so every route here inherits the
+router-level App Check gate. Returns JSON only — no content negotiation.
 """
 
 import datetime
@@ -10,9 +9,12 @@ import os
 import re
 from typing import Optional
 
-from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
 
+from api.multipart import parse_capped_multipart
 from database import db
 from services.avistamentos import count_avistamentos
 from services.image_processing import ImageDecodeError, resize_image_preserving_exif
@@ -35,21 +37,27 @@ _IDEMPOTENCY_KEY_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 # Hard cap on the uploaded photo. The app's stated limit is 20 MB; the extra
 # headroom keeps a slightly-over original from being rejected server-side.
 MAX_PHOTO_BYTES = 30 * 1024 * 1024
+# Room for the multipart boundaries + the small text fields (beach, notes...)
+# that travel with the photo. The whole body is capped at MAX_PHOTO_BYTES +
+# this; the photo part itself is then checked exactly.
+_BODY_OVERHEAD_BYTES = 64 * 1024
 
 # Fernando de Noronha is UTC-2 all year (no DST), so a fixed offset is exact
 # and avoids depending on tzdata being installed.
 _NORONHA_TZ = datetime.timezone(datetime.timedelta(hours=-2))
 
 
+def _too_large() -> HTTPException:
+    return HTTPException(status_code=413, detail="photo is too large")
+
+
+def _text_field(form, name: str) -> Optional[str]:
+    value = form.get(name)
+    return value if isinstance(value, str) else None
+
+
 @router.post("/avistamentos", status_code=201)
-def create_avistamento(
-    photo: UploadFile = File(...),
-    beach: Optional[str] = Form(None),
-    timestamp: str = Form(...),
-    species_guess: Optional[str] = Form(None),
-    notes: Optional[str] = Form(None),
-    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
-):
+async def create_avistamento(request: Request):
     """
     App-side sighting submission. Multipart form-data:
       - photo: image file (JPEG/PNG/WebP/HEIC)
@@ -59,10 +67,13 @@ def create_avistamento(
     Idempotent: a retry with the same Idempotency-Key returns 200 and the existing doc
     instead of creating a duplicate. The app's JobQueue uses one stable key per submission.
 
-    Plain ``def`` on purpose: Firestore, GCS and Pillow are all blocking, so
-    FastAPI runs this in its threadpool instead of on the single worker's
-    event loop.
+    The body is parsed here (api.multipart) rather than through File()/Form()
+    parameters: FastAPI parses declared form bodies *before* resolving
+    dependencies, which would read a whole unauthenticated upload before the
+    App Check gate could reject it. Async only for that parsing — Firestore,
+    GCS and Pillow are blocking, so they run in the threadpool (_store_sighting).
     """
+    idempotency_key = request.headers.get("Idempotency-Key")
     if not idempotency_key:
         raise HTTPException(status_code=400, detail="Idempotency-Key header is required")
     if not _IDEMPOTENCY_KEY_RE.fullmatch(idempotency_key):
@@ -71,7 +82,63 @@ def create_avistamento(
             detail="Idempotency-Key must match [A-Za-z0-9_-]{8,64}",
         )
 
-    registro = idempotency_key
+    form = await parse_capped_multipart(
+        request,
+        max_body_bytes=MAX_PHOTO_BYTES + _BODY_OVERHEAD_BYTES,
+        too_large=_too_large(),
+        max_files=1,
+        max_fields=16,
+    )
+    try:
+        photo = form.get("photo")
+        timestamp = _text_field(form, "timestamp")
+        missing = [
+            name
+            for name, ok in (("photo", isinstance(photo, UploadFile)), ("timestamp", bool(timestamp)))
+            if not ok
+        ]
+        if missing:
+            # Same status FastAPI's own validation gave a missing File()/Form().
+            raise HTTPException(
+                status_code=422, detail=f"missing required field(s): {', '.join(missing)}"
+            )
+        if (photo.size or 0) > MAX_PHOTO_BYTES:
+            raise _too_large()
+        # Bounded so the cap still holds if the parser didn't report a size.
+        raw = await photo.read(MAX_PHOTO_BYTES + 1)
+        filename = photo.filename
+        content_type = photo.content_type
+        beach = _text_field(form, "beach")
+        species_guess = _text_field(form, "species_guess")
+        notes = _text_field(form, "notes")
+    finally:
+        await form.close()
+
+    return await run_in_threadpool(
+        _store_sighting,
+        registro=idempotency_key,
+        raw=raw,
+        filename=filename,
+        content_type=content_type,
+        timestamp=timestamp,
+        beach=beach,
+        species_guess=species_guess,
+        notes=notes,
+    )
+
+
+def _store_sighting(
+    *,
+    registro: str,
+    raw: bytes,
+    filename: Optional[str],
+    content_type: Optional[str],
+    timestamp: str,
+    beach: Optional[str],
+    species_guess: Optional[str],
+    notes: Optional[str],
+) -> JSONResponse:
+    """Blocking half of create_avistamento (Firestore, Pillow, GCS)."""
     doc_ref = db.collection("avistamentos").document(registro)
     existing = doc_ref.get()
     if existing.exists:
@@ -85,13 +152,8 @@ def create_avistamento(
     except ValueError:
         raise HTTPException(status_code=400, detail="timestamp must be ISO 8601 / RFC 3339")
 
-    if (photo.size or 0) > MAX_PHOTO_BYTES:
-        raise HTTPException(status_code=413, detail="photo is too large")
-    # Sync read of the spooled upload (this handler runs in the threadpool).
-    # Bounded so the cap still holds if the parser didn't report a size.
-    raw = photo.file.read(MAX_PHOTO_BYTES + 1)
     if len(raw) > MAX_PHOTO_BYTES:
-        raise HTTPException(status_code=413, detail="photo is too large")
+        raise _too_large()
     if not raw:
         raise HTTPException(status_code=400, detail="photo is empty")
 
@@ -100,14 +162,14 @@ def create_avistamento(
     except ImageDecodeError as e:
         raise HTTPException(status_code=415, detail=f"unsupported image format: {e}")
 
-    ext = os.path.splitext(photo.filename or "")[1].lower()
+    ext = os.path.splitext(filename or "")[1].lower()
     if ext not in _ALLOWED_EXTS:
         ext = ".jpg"
 
     upload_bytes(
         f"originals/{registro}{ext}",
         raw,
-        photo.content_type or "application/octet-stream",
+        content_type or "application/octet-stream",
     )
     upload_bytes(f"imagens/{registro}.jpg", display_bytes, "image/jpeg")
 

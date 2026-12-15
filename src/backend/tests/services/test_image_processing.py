@@ -158,3 +158,60 @@ def test_save_error_unrelated_to_exif_still_propagates(monkeypatch):
     with pytest.raises(ValueError):
         resize_image_preserving_exif(data)
     assert calls == [True, False]  # with EXIF, then exactly one retry without
+
+
+# --- Reduced-scale JPEG decoding (draft mode) --------------------------------
+# A full-resolution decode of a 50 MP phone photo costs ~150 MB of pixels on a
+# 1 GB VM. The resize must ask libjpeg for a DCT-scaled decode instead.
+
+
+def _decoded_size_seen_by_thumbnail(data: bytes, max_dim: int):
+    """Run the resize and return the pixel size the image had when thumbnail()
+    got it — i.e. the size it was actually decoded at."""
+    from unittest.mock import patch
+
+    seen = {}
+    original = Image.Image.thumbnail
+
+    def spy(self, *args, **kwargs):
+        seen["size"] = self.size
+        return original(self, *args, **kwargs)
+
+    with patch.object(Image.Image, "thumbnail", spy):
+        out = resize_image_preserving_exif(data, max_dim=max_dim)
+    return seen["size"], out
+
+
+def test_large_jpeg_is_decoded_at_reduced_scale():
+    decoded, out = _decoded_size_seen_by_thumbnail(make_jpeg(6400, 4800), max_dim=1600)
+    # 1/4 scale is the biggest reduction that keeps it >= the 1600x1200 target.
+    assert decoded == (1600, 1200)
+    assert Image.open(io.BytesIO(out)).size == (1600, 1200)
+
+
+def test_reduced_decode_never_drops_below_target():
+    # 5000x3000 -> target 1600x960: 1/4 would give 1250x750 (too small), so the
+    # decoder must stop at 1/2 and leave the final step to the resampler.
+    decoded, out = _decoded_size_seen_by_thumbnail(make_jpeg(5000, 3000), max_dim=1600)
+    assert decoded == (2500, 1500)
+    assert Image.open(io.BytesIO(out)).size == (1600, 960)
+
+
+def test_large_jpeg_keeps_exif_through_reduced_decode():
+    exif = Image.Exif()
+    exif[0x0110] = "Pixel 9 Pro"   # Model
+    exif[0x0132] = "2026:05:10 07:30:00"  # DateTime
+    out = resize_image_preserving_exif(make_jpeg(6400, 4800, exif=exif), max_dim=1600)
+    got = Image.open(io.BytesIO(out)).getexif()
+    assert got[0x0110] == "Pixel 9 Pro"
+    assert got[0x0132] == "2026:05:10 07:30:00"
+
+
+@pytest.mark.parametrize("mode", ["L", "CMYK"])
+def test_non_rgb_jpegs_still_resize(mode):
+    buf = io.BytesIO()
+    Image.new(mode, (4000, 2000)).save(buf, format="JPEG")
+    out = resize_image_preserving_exif(buf.getvalue(), max_dim=1600)
+    img = Image.open(io.BytesIO(out))
+    assert img.size == (1600, 800)
+    assert img.mode in ("L", "RGB")

@@ -1,5 +1,5 @@
 import io
-from typing import Optional
+from typing import Optional, Tuple
 
 from PIL import Image, UnidentifiedImageError
 
@@ -14,6 +14,17 @@ except ImportError:
 
 class ImageDecodeError(Exception):
     """Raised when the input bytes can't be decoded by Pillow."""
+
+
+def _thumbnail_size(size: Tuple[int, int], max_dim: int) -> Tuple[int, int]:
+    """The size ``Image.thumbnail((max_dim, max_dim))`` will produce for ``size``
+    (aspect ratio kept, never upscaled, each side at least 1 px)."""
+    width, height = size
+    longest = max(width, height)
+    if longest <= max_dim:
+        return width, height
+    scale = max_dim / longest
+    return max(1, round(width * scale)), max(1, round(height * scale))
 
 
 def resize_image_preserving_exif(
@@ -42,6 +53,16 @@ def resize_image_preserving_exif(
     """
     try:
         img = Image.open(io.BytesIO(data))
+        # Must come before load(): JPEGs then decode straight at a reduced
+        # 1/2, 1/4 or 1/8 scale (libjpeg's DCT scaling) instead of at full
+        # resolution. A 50 MP phone photo otherwise costs ~150 MB of RGB
+        # pixels (~265 MB peak with the resample) — on the 1 GB e2-micro a
+        # couple of concurrent uploads could get the process OOM-killed.
+        # Pillow picks the largest reduction that still leaves the image at
+        # least as big as the requested size, so thumbnail() below still
+        # resamples down from >= the target. No-op for non-JPEG formats.
+        # Mode None: keep the file's own mode (L / RGB / CMYK all stay valid).
+        img.draft(None, _thumbnail_size(img.size, max_dim))
         img.load()
     except (
         UnidentifiedImageError,

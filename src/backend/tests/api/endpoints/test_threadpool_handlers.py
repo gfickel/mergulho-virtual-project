@@ -20,7 +20,11 @@ from main import app
 
 # Handlers that genuinely await (request body parsing) and therefore stay
 # async; they push their blocking calls through run_in_threadpool themselves.
-ASYNC_BY_DESIGN = {"update_avistamento_form", "upload_diagnostic"}
+# The two /api/v1 upload handlers parse their multipart body by hand
+# (api.multipart) so that it happens AFTER the App Check gate — declared
+# File()/Form() params would be parsed before it — and hand Firestore / GCS /
+# Pillow to the threadpool.
+ASYNC_BY_DESIGN = {"update_avistamento_form", "upload_diagnostic", "create_avistamento"}
 
 
 def _our_routes():
@@ -46,7 +50,7 @@ def test_sync_only_handlers_are_plain_def():
 
 
 def test_verify_app_check_is_plain_def():
-    # verify_token can block on the JWKS HTTPS fetch.
+    # Verification can block on the JWKS HTTPS fetch.
     assert not inspect.iscoroutinefunction(verify_app_check)
 
 
