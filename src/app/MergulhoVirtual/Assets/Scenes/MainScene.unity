@@ -520,17 +520,14 @@ MonoBehaviour:
   beaches:
   - beachName: Praia do Sancho
     sharkPrefabs:
-    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
     - {fileID: 5638115886152878644, guid: 20fd84b49cbc5dd46aa3fccf3bb18d33, type: 3}
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
   - beachName: "Ba\xEDa dos Porcos"
     sharkPrefabs:
-    - {fileID: 4916284721031662055, guid: d6a0597b260f38dbca8fffa45412dd8f, type: 3}
-    - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
   - beachName: Praia da Cacimba do Padre
     sharkPrefabs:
     - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
-    - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
-    - {fileID: 5638115886152878644, guid: 20fd84b49cbc5dd46aa3fccf3bb18d33, type: 3}
   - beachName: Praia da Quixaba
     sharkPrefabs:
     - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
@@ -546,39 +543,33 @@ MonoBehaviour:
   - beachName: "Praia da Concei\xE7\xE3o"
     sharkPrefabs:
     - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
-    - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
   - beachName: Praia do Meio
     sharkPrefabs:
     - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
-    - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
   - beachName: Praia do Cachorro
     sharkPrefabs:
     - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
   - beachName: "Praia do Porto de Santo Ant\xF4nio Noronha"
     sharkPrefabs:
     - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
-    - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
   - beachName: Sharks Cove
     sharkPrefabs:
-    - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
     - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
+    - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
   - beachName: Buraco da Raquel
     sharkPrefabs:
     - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
     - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
-    - {fileID: 4916284721031662055, guid: d6a0597b260f38dbca8fffa45412dd8f, type: 3}
   - beachName: Enseada da Caieira
     sharkPrefabs:
     - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
-    - {fileID: 4916284721031662055, guid: d6a0597b260f38dbca8fffa45412dd8f, type: 3}
   - beachName: Atalaia Beach
     sharkPrefabs:
     - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
   - beachName: Sueste Beach
     sharkPrefabs:
-    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
-    - {fileID: 7081323169200236681, guid: 1e545f2ef1429fe60aed23b7a790e346, type: 3}
     - {fileID: 5638115886152878644, guid: 20fd84b49cbc5dd46aa3fccf3bb18d33, type: 3}
+    - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}
   - beachName: "Praia do Le\xE3o"
     sharkPrefabs:
     - {fileID: 1442312720131638744, guid: 0e7178ecefd3588ec848a2babbf2c331, type: 3}

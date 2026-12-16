@@ -147,10 +147,10 @@ namespace MergulhoVirtual.UI
 
         /// <summary>
         /// "120 avistamentos registrados" / "1 avistamento registrado" /
-        /// "Nenhum avistamento registrado". Null when the count is unknown — which
-        /// is the state today: the backend counter is global, not per beach
-        /// (DESIGN_IMPLEMENTATION.md §5.1), so the row stays hidden rather than
-        /// showing the island-wide total as if it were this beach's.
+        /// "Nenhum avistamento registrado". Null when the count is unknown (the
+        /// beach's <c>sightingCount</c> in beaches_content.json is blank): the row
+        /// stays hidden rather than borrowing the backend's island-wide total
+        /// (DESIGN_IMPLEMENTATION.md §5.1) as if it were this beach's.
         /// </summary>
         public static string SightingCount(int? count)
         {

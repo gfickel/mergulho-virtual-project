@@ -142,6 +142,18 @@ public class BeachSharkAssignmentTests
         }
     }
 
+    [Test]
+    public void Content_EveryBeachInPlacesJson_HasCoexistenceTips()
+    {
+        foreach (string place in places)
+        {
+            var content = BeachContentLibrary.Find(place);
+            Assert.That(content, Is.Not.Null, $"beaches_content.json has no entry for '{place}'");
+            Assert.That(content.Tips, Is.Not.Empty,
+                $"beaches_content.json has no \"tips\" for '{place}' — the \"Dicas de convivência\" section would vanish");
+        }
+    }
+
     // ---- The two copies agree ----------------------------------------------
 
     [Test]

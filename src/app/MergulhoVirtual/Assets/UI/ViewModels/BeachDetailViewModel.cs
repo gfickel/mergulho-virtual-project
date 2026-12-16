@@ -194,6 +194,7 @@ namespace MergulhoVirtual.UI
             Beach = null;
             SelectedBeachIndex = -1;
             Content = BeachContent.EmptyFor(null);
+            sightingCount = null;
             RebuildSpecies();
             RebuildAlerts();
             Changed?.Invoke();
@@ -204,7 +205,7 @@ namespace MergulhoVirtual.UI
             Beach = Beaches[index];
             SelectedBeachIndex = index;
             Content = contentSource?.ForBeach(Beach.Name) ?? BeachContent.EmptyFor(Beach.Name);
-            sightingCount = null;
+            sightingCount = Content.SightingCount;
             RebuildSpecies();
             RebuildAlerts();
             Changed?.Invoke();
@@ -280,11 +281,13 @@ namespace MergulhoVirtual.UI
         public string TideNowText => BeachContentFormatter.TideNow(CurrentTide);
 
         /// <summary>
-        /// Per-beach sighting count, when someone can supply one. Null today and by
-        /// default: <c>/api/v1/avistamentos/count</c> is island-wide, not per beach
-        /// (DESIGN_IMPLEMENTATION.md §5.1), and showing the global total under a
-        /// beach name would be a lie. Settable so the row can light up the moment a
-        /// per-beach endpoint exists, without reshaping the screen.
+        /// Per-beach sighting count. Seeded from the hand-authored
+        /// <c>sightingCount</c> of beaches_content.json each time a beach opens;
+        /// null (row hidden) when that is unfilled. It is deliberately NOT fed from
+        /// <c>/api/v1/avistamentos/count</c>, which is island-wide — showing the
+        /// global total under a beach name would be a lie. Settable so a per-beach
+        /// endpoint can override the authored number later without reshaping the
+        /// screen.
         /// </summary>
         public int? SightingCount
         {

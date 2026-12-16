@@ -62,15 +62,16 @@ Sueste**. As demais praias já estavam em português e o nome exibido é igual �
 |---|---|---|---|
 | `riskLevel` | Pílula colorida "Risco: Baixo" ao lado do nome da praia | uma palavra: `baixo`, `medio` ou `alto` | `"baixo"` |
 | `environmentTags` | Pílulas escuras sobre a foto de capa | lista de textos curtos (2 a 3) | `["Ambiente recifal", "Área de berçário"]` |
-| `bestSeason` | Valor de "Melhor Época" no card de números | texto curto | `"Set - Fev"` |
+| `bestSeason` | Valor de "Melhor Época" no card de números | texto curto, meses abreviados (cabe em meia linha do card) | `"Abr - Out"` |
 | `idealTide` | Valor de "Maré Ideal" | uma palavra: `baixa`, `alta` ou `qualquer` | `"baixa"` — o app completa sozinho com o horário |
 | `sightingPeak` | Card "Pico de avistamento" | texto curto | `"Jan-Mar manhã"` |
-| `lifeguardHours` | Faixa amarela de aviso: "Salva-vidas: …" | texto curto | `"Das 08h às 17h"` |
+| `sightingCount` | Linha "Avistamentos" no card de números: "120 avistamentos registrados" | número inteiro **entre aspas** | `"120"` — vazio (`""`) esconde a linha; `"0"` mostra "Nenhum avistamento registrado" |
+| `lifeguardHours` | Faixa amarela de aviso: "Salva-vidas: …" | texto curto: o horário, ou `"Posto do Corpo de Bombeiros"` quando há posto mas o horário não é conhecido, ou `"Não há"` | `"Das 09h às 17h"` |
 | `advisories` | Linhas extras na faixa amarela — regras e restrições | lista de frases | `["É proibido pisar nos recifes."]` |
 | `species` | Chips "Espécies comuns" + card da espécie | lista de espécies (ver abaixo) | — |
 | `species[].behaviour` | "Comportamento nessa praia: …" dentro do card | 1 a 3 frases | `"Utilizam as águas rasas como berçário…"` |
 | `species[].tag` | Pílula sobre a foto da espécie (opcional) | texto muito curto | `"Área de berçário"` |
-| `tips` | Seção "Dicas de convivência" | **exatamente 3** frases | `["Mantenha distância…", "…", "…"]` |
+| `tips` | Seção "Dicas de convivência" | lista de 1 a 3 frases curtas | `["Mantenha distância…", "…", "…"]` |
 
 > **Pistas do protótipo (a confirmar, não preenchidas).** O designer deixou
 > exemplos nas telas que podem ser um bom ponto de partida — mas são só exemplos,
@@ -79,10 +80,15 @@ Sueste**. As demais praias já estavam em português e o nome exibido é igual �
 > lista, "Ambiente recifal" e "Área de berçário". Se a equipe confirmar que
 > valem para aquela praia, é só escrever em `environmentTags`.
 
-> **Sobre `tips`:** no protótipo são sempre três dicas, numeradas 1-2-3 pelo próprio
-> app (não escreva o número na frase). São dicas de **convivência com a fauna**
-> naquela praia. Se houver só duas dicas boas, é melhor deixar a lista vazia do que
-> completar com uma frase genérica.
+> **Sobre `tips`:** as dicas são numeradas 1-2-3 pelo próprio app (não escreva o
+> número na frase). Já estão preenchidas para todas as praias, a partir da coluna
+> **RECOMENDAÇÕES** de `tabelas_praias.xlsx` — cada frase da planilha virou uma dica.
+> Para mudar, edite as frases da lista; para tirar a seção de uma praia, deixe `[]`.
+
+> **Sobre `sightingCount`:** a coluna **N. DE AVISTAMENTOS** da planilha está vazia,
+> então nenhuma praia tem o número ainda e a linha "Avistamentos" não aparece. É só
+> escrever o número (entre aspas) para ela aparecer. O contador do servidor é da ilha
+> inteira, não por praia, por isso o app não o usa aqui.
 
 ---
 
@@ -126,18 +132,22 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 - `beaches[0].advisories` = “O acesso é feito por uma escada vertical instalada nas rochas.”
   - origem: places.json > description
-- `beaches[0].species` = `lemon_shark`, `tiger_shark`
-  - origem: Garla et al. 2022 (Rev. Biol. Trop.): 19 registros subaquáticos de tubarão-limão (9 adultos, 10 jovens). Martins et al. (anais do EBI, telemetria acústica de tubarão-tigre): Sancho, Cacimba do Padre e Baía dos Golfinhos têm as conexões de movimento mais fortes entre 5 tigres marcados.
+- `beaches[0].species` = `tiger_shark`, `lemon_shark`
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Praia do Sancho"): TIGRE, LIMÃO
+- `beaches[0].tips` = “Siga as orientações do ICMBio, pois o acesso é por escada estreita.”; “Entre só com mar calmo, evite se afastar da pedra e saia da água se avistar tubarão-tigre.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Praia do Sancho"), uma dica por frase
+- `beaches[0].bestSeason` = “Abr - Out”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Praia do Sancho"): Abril a Outubro
+- `beaches[0].idealTide` = “baixa”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Praia do Sancho"): Maré baixa
 
 **Falta preencher:**
 
 - [ ] `beaches[0].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
 - [ ] `beaches[0].environmentTags` — Pílulas sobre a foto de capa (Tela 1 e Tela 4), ex.: "Ambiente recifal", "Área de berçário". Vazio = a faixa de pilulas some.
-- [ ] `beaches[0].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
-- [ ] `beaches[0].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[0].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
+- [ ] `beaches[0].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[0].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
-- [ ] `beaches[0].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
 - [ ] `beaches[0].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -150,21 +160,23 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 - `beaches[1].environmentTags` = “Área do parque”; “Piscina natural”
   - origem: places.json > description — “Faz parte do Parque Nacional Marinho e tem visitação controlada. / Na maré baixa surgem piscinas naturais de águas transparentes.”
-- `beaches[1].idealTide` = “baixa”
-  - origem: places.json > description — “Na maré baixa surgem piscinas naturais de águas transparentes, ideais para snorkeling.”
 - `beaches[1].advisories` = “Faz parte do Parque Nacional Marinho e tem visitação controlada.”
   - origem: places.json > description
-- `beaches[1].species` = `reef_shark`, `nurse_shark`
-  - origem: INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: a Laje Dois Irmãos, logo em frente, abriga jovens de bico-fino o ano todo e foi um dos principais pontos de captura de tubarão-lixa (Garla, tese UNESP 2003).
+- `beaches[1].species` = `lemon_shark`
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Baía dos Porcos"): LIMÃO
+- `beaches[1].tips` = “Respeite as regras do Parque Nacional.”; “Na maré baixa, evite pisar nas pedras e nas piscinas naturais.”; “Se avistar tubarões, saia da água com calma.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Baía dos Porcos"), uma dica por frase
+- `beaches[1].bestSeason` = “Abr - Set”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Baía dos Porcos"): Abril a Setembro
+- `beaches[1].idealTide` = “baixa”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Baía dos Porcos"): Maré baixa
 
 **Falta preencher:**
 
 - [ ] `beaches[1].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
-- [ ] `beaches[1].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
 - [ ] `beaches[1].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
+- [ ] `beaches[1].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[1].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
-- [ ] `beaches[1].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
-- [ ] `beaches[1].species` — **confirmar com os biólogos**: a lista atual é uma inferência (veja a origem acima), não um registro desta praia.
 - [ ] `beaches[1].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -175,19 +187,23 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 **Já preenchido** (confira se está correto e complete se faltar algo):
 
-- `beaches[2].species` = `lemon_shark`, `nurse_shark`, `tiger_shark`
-  - origem: Imprensa 2020–2026: grupos de tubarão-limão caçando sardinhas e dois tubarões-lixa se alimentando junto à areia. Martins et al. (anais do EBI, telemetria acústica de tubarão-tigre): mesma conexão de movimento do Sancho.
+- `beaches[2].species` = `lemon_shark`
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Praia da Cacimba do Padre"): LIMÃO
+- `beaches[2].tips` = “Praia exposta ao swell, com correntes fortes.”; “Entre só com mar calmo, não passe da arrebentação e evite entrar sozinho.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Praia da Cacimba do Padre"), uma dica por frase
+- `beaches[2].bestSeason` = “Abr - Set”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Praia da Cacimba do Padre"): Abril a Setembro
+- `beaches[2].idealTide` = “baixa”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Praia da Cacimba do Padre"): Maré baixa — marcado "(A confirmar)" na planilha
 
 **Falta preencher:**
 
 - [ ] `beaches[2].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
 - [ ] `beaches[2].environmentTags` — Pílulas sobre a foto de capa (Tela 1 e Tela 4), ex.: "Ambiente recifal", "Área de berçário". Vazio = a faixa de pilulas some.
-- [ ] `beaches[2].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
-- [ ] `beaches[2].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[2].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
+- [ ] `beaches[2].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[2].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
 - [ ] `beaches[2].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[2].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
 - [ ] `beaches[2].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -201,18 +217,21 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - `beaches[3].environmentTags` = “Mar de dentro”
   - origem: places.json > description — “um dos cenários mais reservados do Mar de Dentro.”
 - `beaches[3].species` = `lemon_shark`
-  - origem: INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: fica entre a Cacimba do Padre e o Bode, dois pontos de alimentação do tubarão-limão.
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Praia da Quixabinha"): LIMÃO
+- `beaches[3].tips` = “Cuidado com pedras escorregadias e com a maré subindo.”; “Não se afaste da areia e evite entrar com ondas altas.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Praia da Quixabinha"), uma dica por frase
+- `beaches[3].bestSeason` = “Abr - Set”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Praia da Quixabinha"): Abril a Setembro
+- `beaches[3].idealTide` = “baixa”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Praia da Quixabinha"): Maré baixa — marcado "(A confirmar)" na planilha
 
 **Falta preencher:**
 
 - [ ] `beaches[3].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
-- [ ] `beaches[3].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
-- [ ] `beaches[3].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[3].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
+- [ ] `beaches[3].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[3].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
 - [ ] `beaches[3].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[3].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
-- [ ] `beaches[3].species` — **confirmar com os biólogos**: a lista atual é uma inferência (veja a origem acima), não um registro desta praia.
 - [ ] `beaches[3].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -225,19 +244,22 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 - `beaches[4].environmentTags` = “Mar de dentro”; “Piscina natural”
   - origem: places.json > description — “Praia tranquila do Mar de Dentro, com piscinas naturais que se formam entre as pedras na maré baixa.”
-- `beaches[4].idealTide` = “baixa”
-  - origem: places.json > description — “piscinas naturais que se formam entre as pedras na maré baixa.”
 - `beaches[4].species` = `lemon_shark`
-  - origem: ISRA Noronha (sharkrayareas.org): tubarões-limão caçando sardinhas a cerca de 5 m nos arredores da Praia do Bode.
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Praia do Bode"): LIMÃO
+- `beaches[4].tips` = “Cuidado ao pisar nas pedras e nas piscinas naturais, que ficam escorregadias.”; “Observe a maré antes de entrar e saia antes da maré subir.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Praia do Bode"), uma dica por frase
+- `beaches[4].bestSeason` = “Abr - Set”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Praia do Bode"): Abril a Setembro
+- `beaches[4].idealTide` = “baixa”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Praia do Bode"): Maré baixa
 
 **Falta preencher:**
 
 - [ ] `beaches[4].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
-- [ ] `beaches[4].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
 - [ ] `beaches[4].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
+- [ ] `beaches[4].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[4].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
 - [ ] `beaches[4].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[4].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
 - [ ] `beaches[4].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -248,20 +270,23 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 **Já preenchido** (confira se está correto e complete se faltar algo):
 
-- `beaches[5].idealTide` = “baixa”
-  - origem: places.json > description — “na maré baixa, é possível chegar a pé a partir da Praia do Bode.”
 - `beaches[5].species` = `lemon_shark`
-  - origem: Garla et al. 2022 (Rev. Biol. Trop.): 3 tubarões-limão (2 adultos, 1 jovem) em perseguição de corte, 2019.
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Praia do Americano"): LIMÃO
+- `beaches[5].tips` = “Praia calma e deserta, sem apoio por perto.”; “Entre só acompanhado e não vá sozinho para a parte funda.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Praia do Americano"), uma dica por frase
+- `beaches[5].bestSeason` = “Abr - Set”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Praia do Americano"): Abril a Setembro
+- `beaches[5].idealTide` = “alta”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Praia do Americano"): Maré alta — marcado "(A confirmar)" na planilha
 
 **Falta preencher:**
 
 - [ ] `beaches[5].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
 - [ ] `beaches[5].environmentTags` — Pílulas sobre a foto de capa (Tela 1 e Tela 4), ex.: "Ambiente recifal", "Área de berçário". Vazio = a faixa de pilulas some.
-- [ ] `beaches[5].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
 - [ ] `beaches[5].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
+- [ ] `beaches[5].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[5].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
 - [ ] `beaches[5].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[5].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
 - [ ] `beaches[5].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -276,18 +301,22 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - `beaches[6].environmentTags` = “Ambiente recifal”
   - origem: places.json > description — “Na maré baixa, recifes de coral ficam expostos no canto esquerdo.”
 - `beaches[6].species` = `lemon_shark`
-  - origem: INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: fica entre o Bode e a Conceição, dois pontos de alimentação do tubarão-limão.
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Praia do Boldró"): LIMÃO
+- `beaches[6].tips` = “Há ondas fortes, então entre só com mar calmo.”; “Evite ir além da arrebentação e redobre a atenção com correntes de retorno.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Praia do Boldró"), uma dica por frase
+- `beaches[6].bestSeason` = “Abr - Set”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Praia do Boldró"): Abril a Setembro
+- `beaches[6].idealTide` = “baixa”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Praia do Boldró"): Maré baixa — marcado "(A confirmar)" na planilha
+- `beaches[6].lifeguardHours` = “Das 09h às 17h”
+  - origem: tabelas_praias.xlsx > aba PRAIA > TEM SALVA-VIDAS E QUAL HORÁRIO? / DETALHES SALVA-VIDAS (linha "Praia do Boldró"): Sim, guarda-vidas civis contratados pela Administração da ilha, todos os dias, 9h às 17h.
 
 **Falta preencher:**
 
 - [ ] `beaches[6].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
-- [ ] `beaches[6].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
-- [ ] `beaches[6].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[6].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
-- [ ] `beaches[6].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
+- [ ] `beaches[6].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[6].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[6].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
-- [ ] `beaches[6].species` — **confirmar com os biólogos**: a lista atual é uma inferência (veja a origem acima), não um registro desta praia.
 - [ ] `beaches[6].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -298,19 +327,24 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 **Já preenchido** (confira se está correto e complete se faltar algo):
 
-- `beaches[7].species` = `lemon_shark`, `nurse_shark`
-  - origem: ISRA Noronha (sharkrayareas.org): 136 eventos de caça do tubarão-limão (2008–2009; o artigo original chama o ponto de Biboca). Relatório Darwin200 2025: 1 tubarão-lixa e 3 limões se alimentando.
+- `beaches[7].species` = `lemon_shark`
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Praia da Conceição"): LIMÃO
+- `beaches[7].tips` = “Evite entrar com mar agitado, principalmente no swell de dezembro a março.”; “Mantenha-se na faixa rasa e não se afaste da areia.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Praia da Conceição"), uma dica por frase
+- `beaches[7].bestSeason` = “Abr - Out”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Praia da Conceição"): Abril a Outubro
+- `beaches[7].idealTide` = “alta”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Praia da Conceição"): Maré alta — marcado "(A confirmar)" na planilha
+- `beaches[7].lifeguardHours` = “Posto do Corpo de Bombeiros”
+  - origem: tabelas_praias.xlsx > aba PRAIA > TEM SALVA-VIDAS E QUAL HORÁRIO? / DETALHES SALVA-VIDAS (linha "Praia da Conceição"): Sim, posto fixo do Corpo de Bombeiros (CBMPE). Horário não divulgado (a confirmar).
 
 **Falta preencher:**
 
 - [ ] `beaches[7].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
 - [ ] `beaches[7].environmentTags` — Pílulas sobre a foto de capa (Tela 1 e Tela 4), ex.: "Ambiente recifal", "Área de berçário". Vazio = a faixa de pilulas some.
-- [ ] `beaches[7].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
-- [ ] `beaches[7].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[7].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
-- [ ] `beaches[7].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
+- [ ] `beaches[7].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[7].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[7].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
 - [ ] `beaches[7].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -321,19 +355,24 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 **Já preenchido** (confira se está correto e complete se faltar algo):
 
-- `beaches[8].species` = `lemon_shark`, `nurse_shark`
-  - origem: Garla et al. 2022 (Rev. Biol. Trop.): 9 registros de limões jovens (2006). Garla, tese UNESP 2003: neonatos de tubarão-lixa no Morro de Fora, entre o Meio e a Conceição.
+- `beaches[8].species` = `lemon_shark`
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Praia do Meio"): LIMÃO
+- `beaches[8].tips` = “Evite entrar sozinho.”; “Com ondas altas ou mar mexido, não entre na água.”; “Fique atento a pedras expostas na maré baixa.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Praia do Meio"), uma dica por frase
+- `beaches[8].bestSeason` = “Abr - Set”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Praia do Meio"): Abril a Setembro
+- `beaches[8].idealTide` = “alta”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Praia do Meio"): Maré alta — marcado "(A confirmar)" na planilha
+- `beaches[8].lifeguardHours` = “Das 09h às 17h”
+  - origem: tabelas_praias.xlsx > aba PRAIA > TEM SALVA-VIDAS E QUAL HORÁRIO? / DETALHES SALVA-VIDAS (linha "Praia do Meio"): Sim, guarda-vidas civis contratados pela Administração da ilha, todos os dias, 9h às 17h.
 
 **Falta preencher:**
 
 - [ ] `beaches[8].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
 - [ ] `beaches[8].environmentTags` — Pílulas sobre a foto de capa (Tela 1 e Tela 4), ex.: "Ambiente recifal", "Área de berçário". Vazio = a faixa de pilulas some.
-- [ ] `beaches[8].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
-- [ ] `beaches[8].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[8].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
-- [ ] `beaches[8].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
+- [ ] `beaches[8].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[8].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[8].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
 - [ ] `beaches[8].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -346,20 +385,23 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 - `beaches[9].environmentTags` = “Piscina natural”
   - origem: places.json > description — “Na maré baixa surge o Buraco do Galego, piscina natural circular.”
-- `beaches[9].idealTide` = “baixa”
-  - origem: places.json > description — “Na maré baixa surge o Buraco do Galego, piscina natural circular formada pelas rochas no canto direito.”
 - `beaches[9].species` = `lemon_shark`
-  - origem: INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: a vizinha Biboca tem 25 registros de limões jovens (Garla et al. 2022 (Rev. Biol. Trop.)).
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Praia do Cachorro"): LIMÃO
+- `beaches[9].tips` = “Antes de entrar na água, observe se há tubarões se alimentando.”; “Se sim, mantenha distância segura.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Praia do Cachorro"), uma dica por frase
+- `beaches[9].bestSeason` = “Abr - Set”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Praia do Cachorro"): Abril a Setembro
+- `beaches[9].idealTide` = “baixa”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Praia do Cachorro"): Maré baixa — marcado "(A confirmar)" na planilha
+- `beaches[9].lifeguardHours` = “Posto do Corpo de Bombeiros”
+  - origem: tabelas_praias.xlsx > aba PRAIA > TEM SALVA-VIDAS E QUAL HORÁRIO? / DETALHES SALVA-VIDAS (linha "Praia do Cachorro"): Sim, posto fixo do Corpo de Bombeiros (CBMPE). Horário não divulgado (a confirmar).
 
 **Falta preencher:**
 
 - [ ] `beaches[9].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
-- [ ] `beaches[9].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
 - [ ] `beaches[9].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
-- [ ] `beaches[9].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
+- [ ] `beaches[9].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[9].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[9].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
-- [ ] `beaches[9].species` — **confirmar com os biólogos**: a lista atual é uma inferência (veja a origem acima), não um registro desta praia.
 - [ ] `beaches[9].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -371,19 +413,24 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 **Já preenchido** (confira se está correto e complete se faltar algo):
 
-- `beaches[10].species` = `lemon_shark`, `nurse_shark`
-  - origem: ISRA Noronha (sharkrayareas.org) e Garla, tese UNESP 2003: neonatos de tubarão-limão no porto (nov–abr); neonatos de tubarão-lixa junto à Anpesca.
+- `beaches[10].species` = `lemon_shark`
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Praia do Porto de Santo Antônio"): LIMÃO, RAIAS — RAIAS fora: ainda não há essa espécie cadastrada no app
+- `beaches[10].tips` = “Se houver baixa visibilidade, entre arrastando os pés, para evitar pisar nas raias.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Praia do Porto de Santo Antônio"), uma dica por frase
+- `beaches[10].bestSeason` = “Abr - Out”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Praia do Porto de Santo Antônio"): Abril a Outubro
+- `beaches[10].idealTide` = “alta”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Praia do Porto de Santo Antônio"): Maré alta
+- `beaches[10].lifeguardHours` = “Posto do Corpo de Bombeiros”
+  - origem: tabelas_praias.xlsx > aba PRAIA > TEM SALVA-VIDAS E QUAL HORÁRIO? / DETALHES SALVA-VIDAS (linha "Praia do Porto de Santo Antônio"): Sim, posto fixo do Corpo de Bombeiros (CBMPE). Horário não divulgado (a confirmar).
 
 **Falta preencher:**
 
 - [ ] `beaches[10].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
 - [ ] `beaches[10].environmentTags` — Pílulas sobre a foto de capa (Tela 1 e Tela 4), ex.: "Ambiente recifal", "Área de berçário". Vazio = a faixa de pilulas some.
-- [ ] `beaches[10].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
-- [ ] `beaches[10].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[10].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
-- [ ] `beaches[10].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
+- [ ] `beaches[10].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[10].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[10].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
 - [ ] `beaches[10].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -397,18 +444,23 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 
 - `beaches[11].environmentTags` = “Mar de fora”
   - origem: places.json > description — “Pequena enseada do Mar de Fora.”
-- `beaches[11].species` = `nurse_shark`, `lemon_shark`
-  - origem: Afonso et al. 2016 (Neotrop. Ichthyol.): agregação de 10–14 fêmeas de tubarão-lixa e acasalamento (abr–ago 2015). Tubarões-limão registrados no Alagado dos Tubarões (imprensa, 2026).
+- `beaches[11].species` = `lemon_shark`, `nurse_shark`
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Alagado/Enseada dos Tubarões"): LIMÃO, LIXA
+- `beaches[11].tips` = “Área de concentração de tubarões: não entre na água e não alimente os animais.”; “Observe apenas com autorização e orientação do Parque.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Alagado/Enseada dos Tubarões"), uma dica por frase
+- `beaches[11].bestSeason` = “Dez - Mar”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Alagado/Enseada dos Tubarões"): Dezembro a Março
+- `beaches[11].idealTide` = “qualquer”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Alagado/Enseada dos Tubarões"): Qualquer maré
+- `beaches[11].lifeguardHours` = “Não há”
+  - origem: tabelas_praias.xlsx > aba PRAIA > TEM SALVA-VIDAS E QUAL HORÁRIO? / DETALHES SALVA-VIDAS (linha "Alagado/Enseada dos Tubarões"): NÃO
 
 **Falta preencher:**
 
 - [ ] `beaches[11].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
-- [ ] `beaches[11].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
-- [ ] `beaches[11].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[11].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
-- [ ] `beaches[11].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
+- [ ] `beaches[11].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[11].advisories` — Linhas extras na faixa amarela de aviso — regras e restrições da praia.
-- [ ] `beaches[11].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
 - [ ] `beaches[11].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -423,17 +475,22 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
   - origem: places.json > description — “Em torno, piscinas rasas se formam nas pedras.”
 - `beaches[12].advisories` = “A descida é proibida — apenas a observação do alto é permitida.”
   - origem: places.json > description
-- `beaches[12].species` = `lemon_shark`, `nurse_shark`, `reef_shark`
-  - origem: Garla et al. 2022 (Rev. Biol. Trop.): 232 registros de tubarão-limão em 122 mergulhos (agregação de adultos e acasalamento). Garla, tese UNESP 2003: principal ponto de captura de tubarão-lixa; fêmea de bico-fino detectada na lagoa em 35% dos dias.
+- `beaches[12].species` = `lemon_shark`, `nurse_shark`
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Buraco da Raquel"): LIMÃO, LIXA
+- `beaches[12].tips` = “Acesso restrito, com área de concentração de tubarões: não entre na água, não alimente os animais e siga as orientações do Parque Nacional.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Buraco da Raquel"), uma dica por frase
+- `beaches[12].bestSeason` = “Dez - Mar”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Buraco da Raquel"): Dezembro a Março
+- `beaches[12].idealTide` = “qualquer”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Buraco da Raquel"): Qualquer maré
+- `beaches[12].lifeguardHours` = “Não há”
+  - origem: tabelas_praias.xlsx > aba PRAIA > TEM SALVA-VIDAS E QUAL HORÁRIO? / DETALHES SALVA-VIDAS (linha "Buraco da Raquel"): NÃO
 
 **Falta preencher:**
 
 - [ ] `beaches[12].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
-- [ ] `beaches[12].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
-- [ ] `beaches[12].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[12].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
-- [ ] `beaches[12].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
-- [ ] `beaches[12].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
+- [ ] `beaches[12].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[12].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -448,17 +505,21 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
   - origem: places.json > description — “duas piscinas naturais entre as rochas premiam o esforço.”
 - `beaches[13].advisories` = “O acesso é por trilha de alta dificuldade, com guia credenciado obrigatório (cerca de 3,5 horas só de ida).”; “O uso de protetor solar é proibido antes do banho.”
   - origem: places.json > description
-- `beaches[13].species` = `lemon_shark`, `reef_shark`
-  - origem: Garla, tese UNESP 2003 e Garla et al. 2022 (Rev. Biol. Trop.): até 11 neonatos de tubarão-limão por dia nas piscinas de maré; neonatos de bico-fino capturados no trecho Pontinha–Porto, que inclui a Caieira.
+- `beaches[13].species` = `lemon_shark`
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Praia da Caeira"): LIMÃO
+- `beaches[13].tips` = “Costão rochoso sem banho indicado.”; “Não se aproxime da borda das pedras com mar agitado.”; “Evite entrar na água.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Praia da Caeira"), uma dica por frase
+- `beaches[13].bestSeason` = “Dez - Mar”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Praia da Caeira"): Dezembro a Março
+- `beaches[13].idealTide` = “qualquer”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Praia da Caeira"): Qualquer maré
 
 **Falta preencher:**
 
 - [ ] `beaches[13].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
-- [ ] `beaches[13].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
-- [ ] `beaches[13].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[13].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
+- [ ] `beaches[13].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[13].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
-- [ ] `beaches[13].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
 - [ ] `beaches[13].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -475,17 +536,20 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - `beaches[14].advisories` = “O acesso é por trilha guiada com horário marcado e o banho dura 30 minutos.”; “O uso de dermocosméticos como protetor solar é proibido.”
   - origem: places.json > description
 - `beaches[14].species` = `lemon_shark`
-  - origem: INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: mesmo ambiente de piscina de maré, ao lado do trecho Caieira–Pontinha onde há neonatos de tubarão-limão.
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Praia de Atalaia"): LIMÃO
+- `beaches[14].tips` = “Visita só com agendamento e acompanhamento.”; “Não pise nos corais nem nos animais da piscina natural, e saia ao primeiro sinal de mar agitado ou maré subindo.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Praia de Atalaia"), uma dica por frase
+- `beaches[14].bestSeason` = “Dez - Mar”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Praia de Atalaia"): Dezembro a Março
+- `beaches[14].idealTide` = “baixa”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Praia de Atalaia"): Maré baixa
 
 **Falta preencher:**
 
 - [ ] `beaches[14].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
-- [ ] `beaches[14].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
-- [ ] `beaches[14].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[14].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
+- [ ] `beaches[14].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[14].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
-- [ ] `beaches[14].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
-- [ ] `beaches[14].species` — **confirmar com os biólogos**: a lista atual é uma inferência (veja a origem acima), não um registro desta praia.
 - [ ] `beaches[14].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -501,17 +565,21 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
   - origem: places.json > description — “Baía cercada por recifes e área de manguezal.”
 - `beaches[15].advisories` = “O snorkeling é permitido apenas nas raias delimitadas.”; “É proibido pisar nos recifes ou tocar a fauna.”
   - origem: places.json > description
-- `beaches[15].species` = `lemon_shark`, `nurse_shark`, `tiger_shark`
-  - origem: ISRA Noronha (sharkrayareas.org): berçário e área de alimentação do tubarão-limão. Afonso et al. 2016 (Neotrop. Ichthyol.): 12 acasalamentos de tubarão-lixa (2015). Tubarão-tigre: incidentes de 2015 e 2022 e detecções por telemetria acústica.
+- `beaches[15].species` = `tiger_shark`, `lemon_shark`
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Praia do Sueste"): TIGRE, LIMÃO
+- `beaches[15].tips` = “Banho e mergulho estão proibidos.”; “Respeite a sinalização e as orientações do ICMBio, e não entre na água mesmo em horários de maré calma.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Praia do Sueste"), uma dica por frase
+- `beaches[15].bestSeason` = “Dez - Mar”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Praia do Sueste"): Dezembro a Março
+- `beaches[15].idealTide` = “qualquer”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Praia do Sueste"): Qualquer maré
 
 **Falta preencher:**
 
 - [ ] `beaches[15].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
-- [ ] `beaches[15].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
-- [ ] `beaches[15].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[15].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
+- [ ] `beaches[15].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[15].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
-- [ ] `beaches[15].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
 - [ ] `beaches[15].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---
@@ -527,16 +595,20 @@ entre colchetes (ex.: `beaches[0].riskLevel`) é a referência exata para o dese
 - `beaches[16].advisories` = “Não é permitido caminhar sobre os recifes nem nadar fora das áreas indicadas.”
   - origem: places.json > description
 - `beaches[16].species` = `lemon_shark`, `tiger_shark`
-  - origem: ISRA Noronha (sharkrayareas.org): neonatos de tubarão-limão (nov–abr). Imprensa, dez 2025: receptor acústico com mais detecções de tubarão-tigre do que o Sueste.
+  - origem: tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha "Praia do Leão"): LIMÃO, TIGRE
+- `beaches[16].tips` = “Mar aberto com ondas e correntes fortes: banho só com mar calmo, com extrema cautela.”; “Local de desova de tartarugas, então não use lanternas à noite e respeite as orientações do Parque.”
+  - origem: tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha "Praia do Leão"), uma dica por frase
+- `beaches[16].bestSeason` = “Dez - Mar”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha "Praia do Leão"): Dezembro a Março
+- `beaches[16].idealTide` = “baixa”
+  - origem: tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha "Praia do Leão"): Maré baixa — marcado "(A confirmar)" na planilha
 
 **Falta preencher:**
 
 - [ ] `beaches[16].riskLevel` — Pílula colorida "Risco: …" no card de localização (Tela 1) e ao lado do nome da praia (Tela 4). Vazio = nenhuma pilula é desenhada.
-- [ ] `beaches[16].bestSeason` — Valor da coluna "Melhor Época" no card de estatísticas (Tela 4). Vazio = mostra "—".
-- [ ] `beaches[16].idealTide` — Valor da coluna "Maré Ideal" (Tela 4). O app acrescenta sozinho o horário da próxima maré (ex.: "Baixa (até 14h)"), então escreva só a maré.
 - [ ] `beaches[16].sightingPeak` — Card "Pico de avistamento" na tela de Praias (Tela 1). Vazio = "—".
+- [ ] `beaches[16].sightingCount` — Linha "Avistamentos" no card de estatísticas (Tela 4): número entre aspas, ex.: "120". Vazio = a linha some.
 - [ ] `beaches[16].lifeguardHours` — Faixa amarela de aviso (Tela 4): "Salva-vidas: <valor>". Vazio = a faixa não aparece (ou mostra o primeiro item de 'advisories').
-- [ ] `beaches[16].tips` — Seção "Dicas de convivência" (Tela 4): exatamente 3 frases, numeradas 1-2-3 pelo app. Vazio = a seção inteira some.
 - [ ] `beaches[16].species[].behaviour` — Texto "Comportamento nessa praia: …" dentro do card da espécie (Tela 4).
 
 ---

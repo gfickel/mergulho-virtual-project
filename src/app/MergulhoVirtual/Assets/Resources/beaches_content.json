@@ -1,5 +1,5 @@
 {
-  "_comment": "Conteúdo editorial das telas de Praias, escrito à mão. A geometria e a foto continuam em places.json -- este arquivo só acrescenta o que a tela V2 mostra. A chave é `name`, idêntica ao `name` de places.json (NÃO ao displayName). Campos vazios são legítimos: a tela mostra um espaço em branco ou esconde a seção, nunca inventa um valor. `_todo` lista o que falta preencher e `_sources` de onde veio o que já está preenchido; ambos são ignorados pelo JsonUtility. Checklist: docs/beaches-content-todo.md",
+  "_comment": "Conteúdo editorial das telas de Praias, escrito à mão. A geometria e a foto continuam em places.json -- este arquivo só acrescenta o que a tela V2 mostra. A chave é `name`, idêntica ao `name` de places.json (NÃO ao displayName). Campos vazios são legítimos: a tela mostra um espaço em branco ou esconde a seção, nunca inventa um valor. `_todo` lista o que falta preencher e `_sources` de onde veio o que já está preenchido; ambos são ignorados pelo JsonUtility. `sightingCount` é o número de avistamentos registrados naquela praia, escrito entre aspas (\"120\"); vazio esconde a linha \"Avistamentos\". Checklist: docs/beaches-content-todo.md",
   "schemaVersion": 1,
   "riskLevelValues": [
     "",
@@ -19,39 +19,44 @@
       "name": "Praia do Sancho",
       "riskLevel": "",
       "environmentTags": [],
-      "bestSeason": "",
-      "idealTide": "",
+      "bestSeason": "Abr - Out",
+      "idealTide": "baixa",
       "sightingPeak": "",
+      "sightingCount": "",
       "lifeguardHours": "",
       "advisories": [
         "O acesso é feito por uma escada vertical instalada nas rochas."
       ],
       "species": [
         {
-          "key": "lemon_shark",
+          "key": "tiger_shark",
           "tag": "",
           "behaviour": ""
         },
         {
-          "key": "tiger_shark",
+          "key": "lemon_shark",
           "tag": "",
           "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Siga as orientações do ICMBio, pois o acesso é por escada estreita.",
+        "Entre só com mar calmo, evite se afastar da pedra e saia da água se avistar tubarão-tigre."
+      ],
       "_todo": [
         "riskLevel",
         "environmentTags",
-        "bestSeason",
-        "idealTide",
         "sightingPeak",
+        "sightingCount",
         "lifeguardHours",
-        "tips",
         "species[].behaviour"
       ],
       "_sources": {
         "advisories": "places.json > description",
-        "species": "Garla et al. 2022 (Rev. Biol. Trop.): 19 registros subaquáticos de tubarão-limão (9 adultos, 10 jovens). Martins et al. (anais do EBI, telemetria acústica de tubarão-tigre): Sancho, Cacimba do Padre e Baía dos Golfinhos têm as conexões de movimento mais fortes entre 5 tigres marcados."
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Praia do Sancho\"): TIGRE, LIMÃO",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Praia do Sancho\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Praia do Sancho\"): Abril a Outubro",
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Praia do Sancho\"): Maré baixa"
       }
     },
     {
@@ -61,49 +66,50 @@
         "Área do parque",
         "Piscina natural"
       ],
-      "bestSeason": "",
+      "bestSeason": "Abr - Set",
       "idealTide": "baixa",
       "sightingPeak": "",
+      "sightingCount": "",
       "lifeguardHours": "",
       "advisories": [
         "Faz parte do Parque Nacional Marinho e tem visitação controlada."
       ],
       "species": [
         {
-          "key": "reef_shark",
-          "tag": "",
-          "behaviour": ""
-        },
-        {
-          "key": "nurse_shark",
+          "key": "lemon_shark",
           "tag": "",
           "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Respeite as regras do Parque Nacional.",
+        "Na maré baixa, evite pisar nas pedras e nas piscinas naturais.",
+        "Se avistar tubarões, saia da água com calma."
+      ],
       "_todo": [
         "riskLevel",
-        "bestSeason",
         "sightingPeak",
+        "sightingCount",
         "lifeguardHours",
-        "tips",
-        "species (confirmar: inferência)",
         "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
-        "idealTide": "places.json > description",
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Baía dos Porcos\"): Maré baixa",
         "advisories": "places.json > description",
-        "species": "INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: a Laje Dois Irmãos, logo em frente, abriga jovens de bico-fino o ano todo e foi um dos principais pontos de captura de tubarão-lixa (Garla, tese UNESP 2003)."
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Baía dos Porcos\"): LIMÃO",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Baía dos Porcos\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Baía dos Porcos\"): Abril a Setembro"
       }
     },
     {
       "name": "Praia da Cacimba do Padre",
       "riskLevel": "",
       "environmentTags": [],
-      "bestSeason": "",
-      "idealTide": "",
+      "bestSeason": "Abr - Set",
+      "idealTide": "baixa",
       "sightingPeak": "",
+      "sightingCount": "",
       "lifeguardHours": "",
       "advisories": [],
       "species": [
@@ -111,32 +117,26 @@
           "key": "lemon_shark",
           "tag": "",
           "behaviour": ""
-        },
-        {
-          "key": "nurse_shark",
-          "tag": "",
-          "behaviour": ""
-        },
-        {
-          "key": "tiger_shark",
-          "tag": "",
-          "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Praia exposta ao swell, com correntes fortes.",
+        "Entre só com mar calmo, não passe da arrebentação e evite entrar sozinho."
+      ],
       "_todo": [
         "riskLevel",
         "environmentTags",
-        "bestSeason",
-        "idealTide",
         "sightingPeak",
+        "sightingCount",
         "lifeguardHours",
         "advisories",
-        "tips",
         "species[].behaviour"
       ],
       "_sources": {
-        "species": "Imprensa 2020–2026: grupos de tubarão-limão caçando sardinhas e dois tubarões-lixa se alimentando junto à areia. Martins et al. (anais do EBI, telemetria acústica de tubarão-tigre): mesma conexão de movimento do Sancho."
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Praia da Cacimba do Padre\"): LIMÃO",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Praia da Cacimba do Padre\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Praia da Cacimba do Padre\"): Abril a Setembro",
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Praia da Cacimba do Padre\"): Maré baixa — marcado \"(A confirmar)\" na planilha"
       }
     },
     {
@@ -145,9 +145,10 @@
       "environmentTags": [
         "Mar de dentro"
       ],
-      "bestSeason": "",
-      "idealTide": "",
+      "bestSeason": "Abr - Set",
+      "idealTide": "baixa",
       "sightingPeak": "",
+      "sightingCount": "",
       "lifeguardHours": "",
       "advisories": [],
       "species": [
@@ -157,21 +158,24 @@
           "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Cuidado com pedras escorregadias e com a maré subindo.",
+        "Não se afaste da areia e evite entrar com ondas altas."
+      ],
       "_todo": [
         "riskLevel",
-        "bestSeason",
-        "idealTide",
         "sightingPeak",
+        "sightingCount",
         "lifeguardHours",
         "advisories",
-        "tips",
-        "species (confirmar: inferência)",
         "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
-        "species": "INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: fica entre a Cacimba do Padre e o Bode, dois pontos de alimentação do tubarão-limão."
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Praia da Quixabinha\"): LIMÃO",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Praia da Quixabinha\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Praia da Quixabinha\"): Abril a Setembro",
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Praia da Quixabinha\"): Maré baixa — marcado \"(A confirmar)\" na planilha"
       }
     },
     {
@@ -181,9 +185,10 @@
         "Mar de dentro",
         "Piscina natural"
       ],
-      "bestSeason": "",
+      "bestSeason": "Abr - Set",
       "idealTide": "baixa",
       "sightingPeak": "",
+      "sightingCount": "",
       "lifeguardHours": "",
       "advisories": [],
       "species": [
@@ -193,29 +198,34 @@
           "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Cuidado ao pisar nas pedras e nas piscinas naturais, que ficam escorregadias.",
+        "Observe a maré antes de entrar e saia antes da maré subir."
+      ],
       "_todo": [
         "riskLevel",
-        "bestSeason",
         "sightingPeak",
+        "sightingCount",
         "lifeguardHours",
         "advisories",
-        "tips",
         "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
-        "idealTide": "places.json > description",
-        "species": "ISRA Noronha (sharkrayareas.org): tubarões-limão caçando sardinhas a cerca de 5 m nos arredores da Praia do Bode."
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Praia do Bode\"): Maré baixa",
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Praia do Bode\"): LIMÃO",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Praia do Bode\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Praia do Bode\"): Abril a Setembro"
       }
     },
     {
       "name": "Praia do Americano",
       "riskLevel": "",
       "environmentTags": [],
-      "bestSeason": "",
-      "idealTide": "baixa",
+      "bestSeason": "Abr - Set",
+      "idealTide": "alta",
       "sightingPeak": "",
+      "sightingCount": "",
       "lifeguardHours": "",
       "advisories": [],
       "species": [
@@ -225,20 +235,24 @@
           "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Praia calma e deserta, sem apoio por perto.",
+        "Entre só acompanhado e não vá sozinho para a parte funda."
+      ],
       "_todo": [
         "riskLevel",
         "environmentTags",
-        "bestSeason",
         "sightingPeak",
+        "sightingCount",
         "lifeguardHours",
         "advisories",
-        "tips",
         "species[].behaviour"
       ],
       "_sources": {
-        "idealTide": "places.json > description",
-        "species": "Garla et al. 2022 (Rev. Biol. Trop.): 3 tubarões-limão (2 adultos, 1 jovem) em perseguição de corte, 2019."
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Praia do Americano\"): Maré alta — marcado \"(A confirmar)\" na planilha",
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Praia do Americano\"): LIMÃO",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Praia do Americano\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Praia do Americano\"): Abril a Setembro"
       }
     },
     {
@@ -247,10 +261,11 @@
       "environmentTags": [
         "Ambiente recifal"
       ],
-      "bestSeason": "",
-      "idealTide": "",
+      "bestSeason": "Abr - Set",
+      "idealTide": "baixa",
       "sightingPeak": "",
-      "lifeguardHours": "",
+      "sightingCount": "",
+      "lifeguardHours": "Das 09h às 17h",
       "advisories": [],
       "species": [
         {
@@ -259,95 +274,99 @@
           "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Há ondas fortes, então entre só com mar calmo.",
+        "Evite ir além da arrebentação e redobre a atenção com correntes de retorno."
+      ],
       "_todo": [
         "riskLevel",
-        "bestSeason",
-        "idealTide",
         "sightingPeak",
-        "lifeguardHours",
+        "sightingCount",
         "advisories",
-        "tips",
-        "species (confirmar: inferência)",
         "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
-        "species": "INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: fica entre o Bode e a Conceição, dois pontos de alimentação do tubarão-limão."
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Praia do Boldró\"): LIMÃO",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Praia do Boldró\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Praia do Boldró\"): Abril a Setembro",
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Praia do Boldró\"): Maré baixa — marcado \"(A confirmar)\" na planilha",
+        "lifeguardHours": "tabelas_praias.xlsx > aba PRAIA > TEM SALVA-VIDAS E QUAL HORÁRIO? / DETALHES SALVA-VIDAS (linha \"Praia do Boldró\"): Sim, guarda-vidas civis contratados pela Administração da ilha, todos os dias, 9h às 17h."
       }
     },
     {
       "name": "Praia da Conceição",
       "riskLevel": "",
       "environmentTags": [],
-      "bestSeason": "",
-      "idealTide": "",
+      "bestSeason": "Abr - Out",
+      "idealTide": "alta",
       "sightingPeak": "",
-      "lifeguardHours": "",
+      "sightingCount": "",
+      "lifeguardHours": "Posto do Corpo de Bombeiros",
       "advisories": [],
       "species": [
         {
           "key": "lemon_shark",
           "tag": "",
           "behaviour": ""
-        },
-        {
-          "key": "nurse_shark",
-          "tag": "",
-          "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Evite entrar com mar agitado, principalmente no swell de dezembro a março.",
+        "Mantenha-se na faixa rasa e não se afaste da areia."
+      ],
       "_todo": [
         "riskLevel",
         "environmentTags",
-        "bestSeason",
-        "idealTide",
         "sightingPeak",
-        "lifeguardHours",
+        "sightingCount",
         "advisories",
-        "tips",
         "species[].behaviour"
       ],
       "_sources": {
-        "species": "ISRA Noronha (sharkrayareas.org): 136 eventos de caça do tubarão-limão (2008–2009; o artigo original chama o ponto de Biboca). Relatório Darwin200 2025: 1 tubarão-lixa e 3 limões se alimentando."
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Praia da Conceição\"): LIMÃO",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Praia da Conceição\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Praia da Conceição\"): Abril a Outubro",
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Praia da Conceição\"): Maré alta — marcado \"(A confirmar)\" na planilha",
+        "lifeguardHours": "tabelas_praias.xlsx > aba PRAIA > TEM SALVA-VIDAS E QUAL HORÁRIO? / DETALHES SALVA-VIDAS (linha \"Praia da Conceição\"): Sim, posto fixo do Corpo de Bombeiros (CBMPE). Horário não divulgado (a confirmar)."
       }
     },
     {
       "name": "Praia do Meio",
       "riskLevel": "",
       "environmentTags": [],
-      "bestSeason": "",
-      "idealTide": "",
+      "bestSeason": "Abr - Set",
+      "idealTide": "alta",
       "sightingPeak": "",
-      "lifeguardHours": "",
+      "sightingCount": "",
+      "lifeguardHours": "Das 09h às 17h",
       "advisories": [],
       "species": [
         {
           "key": "lemon_shark",
           "tag": "",
           "behaviour": ""
-        },
-        {
-          "key": "nurse_shark",
-          "tag": "",
-          "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Evite entrar sozinho.",
+        "Com ondas altas ou mar mexido, não entre na água.",
+        "Fique atento a pedras expostas na maré baixa."
+      ],
       "_todo": [
         "riskLevel",
         "environmentTags",
-        "bestSeason",
-        "idealTide",
         "sightingPeak",
-        "lifeguardHours",
+        "sightingCount",
         "advisories",
-        "tips",
         "species[].behaviour"
       ],
       "_sources": {
-        "species": "Garla et al. 2022 (Rev. Biol. Trop.): 9 registros de limões jovens (2006). Garla, tese UNESP 2003: neonatos de tubarão-lixa no Morro de Fora, entre o Meio e a Conceição."
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Praia do Meio\"): LIMÃO",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Praia do Meio\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Praia do Meio\"): Abril a Setembro",
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Praia do Meio\"): Maré alta — marcado \"(A confirmar)\" na planilha",
+        "lifeguardHours": "tabelas_praias.xlsx > aba PRAIA > TEM SALVA-VIDAS E QUAL HORÁRIO? / DETALHES SALVA-VIDAS (linha \"Praia do Meio\"): Sim, guarda-vidas civis contratados pela Administração da ilha, todos os dias, 9h às 17h."
       }
     },
     {
@@ -356,10 +375,11 @@
       "environmentTags": [
         "Piscina natural"
       ],
-      "bestSeason": "",
+      "bestSeason": "Abr - Set",
       "idealTide": "baixa",
       "sightingPeak": "",
-      "lifeguardHours": "",
+      "sightingCount": "",
+      "lifeguardHours": "Posto do Corpo de Bombeiros",
       "advisories": [],
       "species": [
         {
@@ -368,58 +388,60 @@
           "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Antes de entrar na água, observe se há tubarões se alimentando.",
+        "Se sim, mantenha distância segura."
+      ],
       "_todo": [
         "riskLevel",
-        "bestSeason",
         "sightingPeak",
-        "lifeguardHours",
+        "sightingCount",
         "advisories",
-        "tips",
-        "species (confirmar: inferência)",
         "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
-        "idealTide": "places.json > description",
-        "species": "INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: a vizinha Biboca tem 25 registros de limões jovens (Garla et al. 2022 (Rev. Biol. Trop.))."
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Praia do Cachorro\"): Maré baixa — marcado \"(A confirmar)\" na planilha",
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Praia do Cachorro\"): LIMÃO",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Praia do Cachorro\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Praia do Cachorro\"): Abril a Setembro",
+        "lifeguardHours": "tabelas_praias.xlsx > aba PRAIA > TEM SALVA-VIDAS E QUAL HORÁRIO? / DETALHES SALVA-VIDAS (linha \"Praia do Cachorro\"): Sim, posto fixo do Corpo de Bombeiros (CBMPE). Horário não divulgado (a confirmar)."
       }
     },
     {
       "name": "Praia do Porto de Santo Antônio Noronha",
       "riskLevel": "",
       "environmentTags": [],
-      "bestSeason": "",
-      "idealTide": "",
+      "bestSeason": "Abr - Out",
+      "idealTide": "alta",
       "sightingPeak": "",
-      "lifeguardHours": "",
+      "sightingCount": "",
+      "lifeguardHours": "Posto do Corpo de Bombeiros",
       "advisories": [],
       "species": [
         {
           "key": "lemon_shark",
           "tag": "",
           "behaviour": ""
-        },
-        {
-          "key": "nurse_shark",
-          "tag": "",
-          "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Se houver baixa visibilidade, entre arrastando os pés, para evitar pisar nas raias."
+      ],
       "_todo": [
         "riskLevel",
         "environmentTags",
-        "bestSeason",
-        "idealTide",
         "sightingPeak",
-        "lifeguardHours",
+        "sightingCount",
         "advisories",
-        "tips",
         "species[].behaviour"
       ],
       "_sources": {
-        "species": "ISRA Noronha (sharkrayareas.org) e Garla, tese UNESP 2003: neonatos de tubarão-limão no porto (nov–abr); neonatos de tubarão-lixa junto à Anpesca."
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Praia do Porto de Santo Antônio\"): LIMÃO, RAIAS — RAIAS fora: ainda não há essa espécie cadastrada no app",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Praia do Porto de Santo Antônio\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Praia do Porto de Santo Antônio\"): Abril a Outubro",
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Praia do Porto de Santo Antônio\"): Maré alta",
+        "lifeguardHours": "tabelas_praias.xlsx > aba PRAIA > TEM SALVA-VIDAS E QUAL HORÁRIO? / DETALHES SALVA-VIDAS (linha \"Praia do Porto de Santo Antônio\"): Sim, posto fixo do Corpo de Bombeiros (CBMPE). Horário não divulgado (a confirmar)."
       }
     },
     {
@@ -428,37 +450,42 @@
       "environmentTags": [
         "Mar de fora"
       ],
-      "bestSeason": "",
-      "idealTide": "",
+      "bestSeason": "Dez - Mar",
+      "idealTide": "qualquer",
       "sightingPeak": "",
-      "lifeguardHours": "",
+      "sightingCount": "",
+      "lifeguardHours": "Não há",
       "advisories": [],
       "species": [
-        {
-          "key": "nurse_shark",
-          "tag": "",
-          "behaviour": ""
-        },
         {
           "key": "lemon_shark",
           "tag": "",
           "behaviour": ""
+        },
+        {
+          "key": "nurse_shark",
+          "tag": "",
+          "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Área de concentração de tubarões: não entre na água e não alimente os animais.",
+        "Observe apenas com autorização e orientação do Parque."
+      ],
       "_todo": [
         "riskLevel",
-        "bestSeason",
-        "idealTide",
         "sightingPeak",
-        "lifeguardHours",
+        "sightingCount",
         "advisories",
-        "tips",
         "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
-        "species": "Afonso et al. 2016 (Neotrop. Ichthyol.): agregação de 10–14 fêmeas de tubarão-lixa e acasalamento (abr–ago 2015). Tubarões-limão registrados no Alagado dos Tubarões (imprensa, 2026)."
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Alagado/Enseada dos Tubarões\"): LIMÃO, LIXA",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Alagado/Enseada dos Tubarões\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Alagado/Enseada dos Tubarões\"): Dezembro a Março",
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Alagado/Enseada dos Tubarões\"): Qualquer maré",
+        "lifeguardHours": "tabelas_praias.xlsx > aba PRAIA > TEM SALVA-VIDAS E QUAL HORÁRIO? / DETALHES SALVA-VIDAS (linha \"Alagado/Enseada dos Tubarões\"): NÃO"
       }
     },
     {
@@ -467,10 +494,11 @@
       "environmentTags": [
         "Piscina natural"
       ],
-      "bestSeason": "",
-      "idealTide": "",
+      "bestSeason": "Dez - Mar",
+      "idealTide": "qualquer",
       "sightingPeak": "",
-      "lifeguardHours": "",
+      "sightingCount": "",
+      "lifeguardHours": "Não há",
       "advisories": [
         "A descida é proibida — apenas a observação do alto é permitida."
       ],
@@ -484,27 +512,25 @@
           "key": "nurse_shark",
           "tag": "",
           "behaviour": ""
-        },
-        {
-          "key": "reef_shark",
-          "tag": "",
-          "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Acesso restrito, com área de concentração de tubarões: não entre na água, não alimente os animais e siga as orientações do Parque Nacional."
+      ],
       "_todo": [
         "riskLevel",
-        "bestSeason",
-        "idealTide",
         "sightingPeak",
-        "lifeguardHours",
-        "tips",
+        "sightingCount",
         "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
         "advisories": "places.json > description",
-        "species": "Garla et al. 2022 (Rev. Biol. Trop.): 232 registros de tubarão-limão em 122 mergulhos (agregação de adultos e acasalamento). Garla, tese UNESP 2003: principal ponto de captura de tubarão-lixa; fêmea de bico-fino detectada na lagoa em 35% dos dias."
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Buraco da Raquel\"): LIMÃO, LIXA",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Buraco da Raquel\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Buraco da Raquel\"): Dezembro a Março",
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Buraco da Raquel\"): Qualquer maré",
+        "lifeguardHours": "tabelas_praias.xlsx > aba PRAIA > TEM SALVA-VIDAS E QUAL HORÁRIO? / DETALHES SALVA-VIDAS (linha \"Buraco da Raquel\"): NÃO"
       }
     },
     {
@@ -513,9 +539,10 @@
       "environmentTags": [
         "Piscina natural"
       ],
-      "bestSeason": "",
-      "idealTide": "",
+      "bestSeason": "Dez - Mar",
+      "idealTide": "qualquer",
       "sightingPeak": "",
+      "sightingCount": "",
       "lifeguardHours": "",
       "advisories": [
         "O acesso é por trilha de alta dificuldade, com guia credenciado obrigatório (cerca de 3,5 horas só de ida).",
@@ -526,27 +553,27 @@
           "key": "lemon_shark",
           "tag": "",
           "behaviour": ""
-        },
-        {
-          "key": "reef_shark",
-          "tag": "",
-          "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Costão rochoso sem banho indicado.",
+        "Não se aproxime da borda das pedras com mar agitado.",
+        "Evite entrar na água."
+      ],
       "_todo": [
         "riskLevel",
-        "bestSeason",
-        "idealTide",
         "sightingPeak",
+        "sightingCount",
         "lifeguardHours",
-        "tips",
         "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
         "advisories": "places.json > description",
-        "species": "Garla, tese UNESP 2003 e Garla et al. 2022 (Rev. Biol. Trop.): até 11 neonatos de tubarão-limão por dia nas piscinas de maré; neonatos de bico-fino capturados no trecho Pontinha–Porto, que inclui a Caieira."
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Praia da Caeira\"): LIMÃO",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Praia da Caeira\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Praia da Caeira\"): Dezembro a Março",
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Praia da Caeira\"): Qualquer maré"
       }
     },
     {
@@ -557,9 +584,10 @@
         "Ambiente recifal",
         "Piscina natural"
       ],
-      "bestSeason": "",
-      "idealTide": "",
+      "bestSeason": "Dez - Mar",
+      "idealTide": "baixa",
       "sightingPeak": "",
+      "sightingCount": "",
       "lifeguardHours": "",
       "advisories": [
         "O acesso é por trilha guiada com horário marcado e o banho dura 30 minutos.",
@@ -572,21 +600,24 @@
           "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Visita só com agendamento e acompanhamento.",
+        "Não pise nos corais nem nos animais da piscina natural, e saia ao primeiro sinal de mar agitado ou maré subindo."
+      ],
       "_todo": [
         "riskLevel",
-        "bestSeason",
-        "idealTide",
         "sightingPeak",
+        "sightingCount",
         "lifeguardHours",
-        "tips",
-        "species (confirmar: inferência)",
         "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
         "advisories": "places.json > description",
-        "species": "INFERÊNCIA, sem registro específico desta praia — confirmar com os biólogos: mesmo ambiente de piscina de maré, ao lado do trecho Caieira–Pontinha onde há neonatos de tubarão-limão."
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Praia de Atalaia\"): LIMÃO",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Praia de Atalaia\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Praia de Atalaia\"): Dezembro a Março",
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Praia de Atalaia\"): Maré baixa"
       }
     },
     {
@@ -596,9 +627,10 @@
         "Ambiente recifal",
         "Manguezal"
       ],
-      "bestSeason": "",
-      "idealTide": "",
+      "bestSeason": "Dez - Mar",
+      "idealTide": "qualquer",
       "sightingPeak": "",
+      "sightingCount": "",
       "lifeguardHours": "",
       "advisories": [
         "O snorkeling é permitido apenas nas raias delimitadas.",
@@ -606,35 +638,34 @@
       ],
       "species": [
         {
-          "key": "lemon_shark",
-          "tag": "",
-          "behaviour": ""
-        },
-        {
-          "key": "nurse_shark",
-          "tag": "",
-          "behaviour": ""
-        },
-        {
           "key": "tiger_shark",
+          "tag": "",
+          "behaviour": ""
+        },
+        {
+          "key": "lemon_shark",
           "tag": "",
           "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Banho e mergulho estão proibidos.",
+        "Respeite a sinalização e as orientações do ICMBio, e não entre na água mesmo em horários de maré calma."
+      ],
       "_todo": [
         "riskLevel",
-        "bestSeason",
-        "idealTide",
         "sightingPeak",
+        "sightingCount",
         "lifeguardHours",
-        "tips",
         "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
         "advisories": "places.json > description",
-        "species": "ISRA Noronha (sharkrayareas.org): berçário e área de alimentação do tubarão-limão. Afonso et al. 2016 (Neotrop. Ichthyol.): 12 acasalamentos de tubarão-lixa (2015). Tubarão-tigre: incidentes de 2015 e 2022 e detecções por telemetria acústica."
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Praia do Sueste\"): TIGRE, LIMÃO",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Praia do Sueste\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Praia do Sueste\"): Dezembro a Março",
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Praia do Sueste\"): Qualquer maré"
       }
     },
     {
@@ -643,9 +674,10 @@
       "environmentTags": [
         "Ambiente recifal"
       ],
-      "bestSeason": "",
-      "idealTide": "",
+      "bestSeason": "Dez - Mar",
+      "idealTide": "baixa",
       "sightingPeak": "",
+      "sightingCount": "",
       "lifeguardHours": "",
       "advisories": [
         "Não é permitido caminhar sobre os recifes nem nadar fora das áreas indicadas."
@@ -662,20 +694,24 @@
           "behaviour": ""
         }
       ],
-      "tips": [],
+      "tips": [
+        "Mar aberto com ondas e correntes fortes: banho só com mar calmo, com extrema cautela.",
+        "Local de desova de tartarugas, então não use lanternas à noite e respeite as orientações do Parque."
+      ],
       "_todo": [
         "riskLevel",
-        "bestSeason",
-        "idealTide",
         "sightingPeak",
+        "sightingCount",
         "lifeguardHours",
-        "tips",
         "species[].behaviour"
       ],
       "_sources": {
         "environmentTags": "places.json > description",
         "advisories": "places.json > description",
-        "species": "ISRA Noronha (sharkrayareas.org): neonatos de tubarão-limão (nov–abr). Imprensa, dez 2025: receptor acústico com mais detecções de tubarão-tigre do que o Sueste."
+        "species": "tabelas_praias.xlsx > aba PRAIA > ESPÉCIES + COMUNS (linha \"Praia do Leão\"): LIMÃO, TIGRE",
+        "tips": "tabelas_praias.xlsx > aba PRAIA > RECOMENDAÇÕES (linha \"Praia do Leão\"), uma dica por frase",
+        "bestSeason": "tabelas_praias.xlsx > aba PRAIA > MELHOR ÉPOCA (linha \"Praia do Leão\"): Dezembro a Março",
+        "idealTide": "tabelas_praias.xlsx > aba PRAIA > MARÉ IDEAL PARA BANHO (linha \"Praia do Leão\"): Maré baixa — marcado \"(A confirmar)\" na planilha"
       }
     }
   ]

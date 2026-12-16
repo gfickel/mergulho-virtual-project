@@ -89,6 +89,13 @@ namespace MergulhoVirtual.UI
         /// <summary>"Jan-Mar manhã" — short free text. Optional.</summary>
         public string SightingPeak;
 
+        /// <summary>
+        /// Sightings recorded at this beach, hand-authored ("120 avistamentos
+        /// registrados"). Null = nobody has filled it in, and the row is hidden;
+        /// 0 is an actual answer ("Nenhum avistamento registrado").
+        /// </summary>
+        public int? SightingCount;
+
         /// <summary>"Das 08h às 17h" — short free text, rendered as "Salva-vidas: …". Optional.</summary>
         public string LifeguardHours;
 
@@ -112,6 +119,7 @@ namespace MergulhoVirtual.UI
         public bool HasBestSeason => !string.IsNullOrWhiteSpace(BestSeason);
         public bool HasIdealTide => IdealTide != BeachIdealTide.Unknown;
         public bool HasSightingPeak => !string.IsNullOrWhiteSpace(SightingPeak);
+        public bool HasSightingCount => SightingCount.HasValue;
         public bool HasLifeguardHours => !string.IsNullOrWhiteSpace(LifeguardHours);
         public bool HasEnvironmentTags => EnvironmentTags != null && EnvironmentTags.Count > 0;
         public bool HasAdvisories => Advisories != null && Advisories.Count > 0;
@@ -126,7 +134,7 @@ namespace MergulhoVirtual.UI
         /// (tooling, diagnostics), not when rendering.
         /// </summary>
         public bool IsEmpty =>
-            !HasRiskLevel && !HasBestSeason && !HasIdealTide && !HasSightingPeak &&
+            !HasRiskLevel && !HasBestSeason && !HasIdealTide && !HasSightingPeak && !HasSightingCount &&
             !HasLifeguardHours && !HasEnvironmentTags && !HasAdvisories && !HasSpecies && !HasTips;
 
         /// <summary>An all-absent content for <paramref name="beachName"/>. Always a

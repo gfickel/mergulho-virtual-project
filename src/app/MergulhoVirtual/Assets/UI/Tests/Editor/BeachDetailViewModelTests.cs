@@ -437,6 +437,26 @@ namespace MergulhoVirtual.UI.Tests
         }
 
         [Test]
+        public void SightingCount_ComesFromTheBeachContent_AndFollowsTheBeach()
+        {
+            content.Entries["Sueste Beach"] = new BeachContent
+            {
+                BeachName = "Sueste Beach",
+                SightingCount = 120,
+            };
+            var vm = NewVm();
+
+            vm.ShowBeach("Sueste Beach");
+            Assert.That(vm.HasSightingCount, Is.True);
+            Assert.That(vm.SightingCountText, Is.EqualTo("120 avistamentos registrados"));
+            Assert.That(vm.HasStats, Is.True, "the count alone is enough to keep the stats card");
+
+            // A beach whose count is unfilled must not inherit the previous one.
+            vm.ShowBeach("Praia do Sancho");
+            Assert.That(vm.HasSightingCount, Is.False);
+        }
+
+        [Test]
         public void SightingCount_HiddenUntilSomebodySuppliesOne()
         {
             var vm = NewVm();

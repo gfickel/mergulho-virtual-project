@@ -145,6 +145,7 @@ public static class BeachContentLibrary
             IdealTide = tide,
             BestSeason = Clean(dto.bestSeason),
             SightingPeak = Clean(dto.sightingPeak),
+            SightingCount = ParseSightingCount(key, dto.sightingCount),
             LifeguardHours = Clean(dto.lifeguardHours),
             EnvironmentTags = CleanList(dto.environmentTags),
             Advisories = CleanList(dto.advisories),
@@ -172,6 +173,23 @@ public static class BeachContentLibrary
             });
         }
         return list.Count == 0 ? (IReadOnlyList<BeachSpeciesContent>)Array.Empty<BeachSpeciesContent>() : list;
+    }
+
+    /// <summary>
+    /// "120" → 120; blank → null (unfilled, the row is hidden). The file carries
+    /// it as a string because JsonUtility cannot tell a missing int from 0, and
+    /// 0 is a real answer here. Anything that is not a whole number ≥ 0 is
+    /// treated as unfilled, loudly.
+    /// </summary>
+    static int? ParseSightingCount(string key, string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        if (int.TryParse(raw.Trim(), System.Globalization.NumberStyles.None,
+                         System.Globalization.CultureInfo.InvariantCulture, out int count))
+            return count;
+        Debug.LogWarning($"[BeachContent] \"{key}\": sightingCount \"{raw}\" is not a whole number — " +
+                         "treating it as unfilled (no \"Avistamentos\" row). Expected e.g. \"120\".");
+        return null;
     }
 
     /// <summary>Trims, and turns a blank into null so every consumer sees one "absent".</summary>
@@ -210,6 +228,7 @@ public static class BeachContentLibrary
         public string bestSeason;
         public string idealTide;
         public string sightingPeak;
+        public string sightingCount;
         public string lifeguardHours;
         public List<string> advisories;
         public List<SpeciesDto> species;
